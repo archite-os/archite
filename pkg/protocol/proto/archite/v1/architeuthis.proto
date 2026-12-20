@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package archite.v1;
+
+option go_package = "github.com/archite-os/archite/pkg/protocol/gen/archite/v1;architev1";
+
+service ArchiteuthisService {
+  rpc GetServerCapabilities(GetServerCapabilitiesRequest) returns (GetServerCapabilitiesResponse);
+}
+
+message GetServerCapabilitiesRequest {}
+
+message GetServerCapabilitiesResponse {
+  ClientCapabilities capabilities = 1;
+}
+
+message ClientCapabilities {
+  string server_version = 1;
+  string min_required_client_version = 2;
+  bool force_update_required = 3;
+  bool repository_intelligence_binaries_ready = 4;
+  repeated string supported_languages = 5;
+  bool update_mirror_available = 6;
+  uint64 min_required_release_seq = 7;
+  uint64 latest_release_seq = 8;
+}

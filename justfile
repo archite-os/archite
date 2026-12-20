@@ -1,0 +1,178 @@
+set quiet
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+mods := "pkg/protocol server"
+CGO := "0" # 1 when SQLCipher
+
+default:
+    just --list --unsorted
+
+
+
+# ---
+# protobuf
+# ---
+# .proto validation
+proto-lint:
+    cd pkg/protocol && buf lint
+
+# stubs Protobuf/gRPC -> pkg/protocol/gen
+proto: proto-lint
+    cd pkg/protocol && buf generate
+
+# check pkg/protocol/gen sync .proto
+gen-check:
+    tmp="$(mktemp -d)"; \
+    trap 'rm -rf "$tmp"' EXIT; \
+    (cd pkg/protocol && buf generate -o "$tmp"); \
+    if [ -d "$tmp/gen" ]; then diff -ru pkg/protocol/gen "$tmp/gen"; \
+    else diff -ru pkg/protocol/gen "$tmp"; fi
+# ---
+
+
+
+# ---
+# quality
+# ---
+# buf lint & golangci-lint
+lint: proto-lint
+    for m in {{mods}}; do (cd "$m" && golangci-lint run ./...); done
+
+# auto-fix lint
+fix:
+    for m in {{mods}}; do (cd "$m" && golangci-lint run --fix ./...); done
+# ---
+
+
+
+# ---
+# test
+# ---
+# fast
+check pkg="./..." mod="server":
+    cd {{mod}} && go vet {{pkg}} && go test -failfast -timeout=60s {{pkg}}
+
+# a test -race no cache
+test-one pattern pkg="./..." mod="server":
+    cd {{mod}} && go test -race -count=1 -timeout=60s -v -run '{{pattern}}' {{pkg}}
+
+# tests by changes without commit
+test-changed mod="server":
+    cd {{mod}} && gograph tests --uncommitted --skip-passed --run
+
+# all tests
+test:
+    for m in {{mods}}; do (cd "$m" && go test -race -shuffle=on -timeout=60s ./...); done
+
+# all tests no cache
+test-verify:
+    for m in {{mods}}; do (cd "$m" && go test -race -shuffle=on -count=1 -timeout=60s ./...); done
+# ---
+
+
+
+# ---
+# build
+# ---
+# dev build
+build:
+    cd server && CGO_ENABLED={{CGO}} go build -trimpath -o ../bin/archite-server ./cmd/server
+
+# native build check
+build-check:
+    cd server && CGO_ENABLED={{CGO}} go build -o /dev/null ./cmd/server
+
+# cross build check
+build-cross:
+    for os in windows darwin; do \
+        (cd server && CGO_ENABLED=0 GOOS="$os" go build -o /dev/null ./cmd/server); \
+    done
+
+# build release
+release:
+    cd server && CGO_ENABLED={{CGO}} go build -trimpath -ldflags="-s -w" -o ../bin/archite-server ./cmd/server
+# ---
+
+
+
+# ---
+# audit
+# ---
+# govulncheck & deadcode
+audit:
+    for m in {{mods}}; do (cd "$m" && govulncheck ./...); done
+    cd server && deadcode ./...
+
+# benchmarks
+bench pkg="./..." mod="server":
+    cd {{mod}} && go test -run=^$ -bench=. -benchmem {{pkg}}
+# ---
+
+
+
+# ---
+# doc
+# ---
+# gograph
+graph mod="server":
+    cd {{mod}} && gograph build .
+
+# docs, graph & tgrep
+docs:
+    for m in {{mods}}; do \
+        (cd "$m" && docgen -out docs/generated); \
+        (cd "$m" && gograph build . --precise); \
+    done
+    if command -v tgrep >/dev/null; then tgrep index .; fi
+
+# doc check
+docs-check:
+    stale=0; \
+    for m in {{mods}}; do \
+        (cd "$m" && docgen -check -out docs/generated) || { \
+            echo "DOCS CHECK FAILED: $m (run: just docs)"; stale=1; \
+        }; \
+        (cd "$m" && gograph stale >/dev/null) || { \
+            rc=$?; \
+            if [ "$rc" -eq 2 ]; then \
+                echo "STALE GRAPH: $m (run: just docs)"; stale=1; \
+            else \
+                echo "ERROR: gograph stale failed in $m (exit $rc)"; exit "$rc"; \
+            fi; \
+        }; \
+    done; \
+    exit "$stale"
+
+# check withouth gograph
+review mod="server":
+    cd {{mod}} && gograph review --uncommitted
+# ---
+
+
+
+# ---
+# workspace & gates
+# ---
+# go.work
+sync:
+    go work sync
+
+# start dev server
+dev-server:
+    cd server && go run ./cmd/server
+
+# start an ui
+dev-ui app="ui":
+    cd {{app}} && wails dev
+
+# clean
+clean:
+    rm -rf bin/ .tgrep/
+    for m in {{mods}}; do rm -rf "$m/.gograph/" "$m/docs/generated/"; done
+
+# ci
+verify: gen-check lint test-verify build-check build-cross
+
+# pre commit
+prep: verify docs
+# ---

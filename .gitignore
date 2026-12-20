@@ -1,0 +1,9 @@
+bin/
+build/
+.tgrep/
+llm-wiki/
+**/.gograph/
+**/docs/generated/
+**/CONTEXT.md
+
+.gograph/
