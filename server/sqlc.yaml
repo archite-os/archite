@@ -1,0 +1,40 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    queries: "internal/adapters/storage/sqlite/queries"
+    schema: "internal/adapters/storage/sqlite/migrations"
+    gen:
+      go:
+        package: "sqlcgen"
+        out: "internal/adapters/storage/sqlite/sqlcgen"
+        overrides:
+          - column: "tenants.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "runs.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "nodes.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "runs.run_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "nodes.run_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "nodes.node_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
