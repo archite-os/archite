@@ -32,6 +32,20 @@ gen-check:
 
 
 # ---
+# sqlc
+# ---
+# generate sqlite sqlc stubs -> server/internal/adapters/storage/sqlite/sqlcgen
+sqlc:
+    cd server && sqlc generate
+
+# check sqlcgen sync with sqlc.yaml, migrations & queries
+sqlc-check:
+    cd server && sqlc diff
+# ---
+
+
+
+# ---
 # quality
 # ---
 # buf lint & golangci-lint
@@ -64,9 +78,13 @@ test-changed mod="server":
 test:
     for m in {{mods}}; do (cd "$m" && go test -race -shuffle=on -timeout=60s ./...); done
 
-# all tests no cache
+# all tests no cache + vet
 test-verify:
-    for m in {{mods}}; do (cd "$m" && go test -race -shuffle=on -count=1 -timeout=60s ./...); done
+    for m in {{mods}}; do (cd "$m" && CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test -race -shuffle=on -count=1 -timeout=60s ./...); done
+
+# stress concurrency/invariant tests
+test-stress pattern n="3" pkg="./..." mod="server":
+    cd {{mod}} && CGO_ENABLED=1 go test -race -shuffle=on -count={{n}} -timeout=60s -run '{{pattern}}' {{pkg}}
 # ---
 
 
@@ -80,7 +98,7 @@ build:
 
 # native build check
 build-check:
-    cd server && CGO_ENABLED={{CGO}} go build -o /dev/null ./cmd/server
+    cd server && CGO_ENABLED=0 go build ./...
 
 # cross build check
 build-cross:
@@ -172,6 +190,9 @@ clean:
 
 # ci
 verify: gen-check lint test-verify build-check build-cross
+
+# milestone closing gate
+gate: verify docs-check sqlc-check
 
 # pre commit
 prep: verify docs
