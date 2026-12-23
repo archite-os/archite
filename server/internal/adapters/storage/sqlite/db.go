@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/archite-os/archite/server/internal/ports"
 	_ "modernc.org/sqlite"
@@ -19,6 +21,9 @@ import (
 const (
 	DefaultBusyTimeoutMS = 5000
 	DefaultMaxReadConns  = 4
+
+	bgYieldStep    = 200 * time.Microsecond
+	bgYieldMaxWait = 2 * time.Millisecond
 )
 
 var (
@@ -29,12 +34,13 @@ var (
 )
 
 type DB struct {
-	path    string
-	writer  *sql.DB
-	reader  *sql.DB
-	writeMu sync.Mutex
-	closeMu sync.RWMutex
-	closed  bool
+	path       string
+	writer     *sql.DB
+	reader     *sql.DB
+	writeMu    sync.Mutex
+	closeMu    sync.RWMutex
+	closed     bool
+	hotPending atomic.Int64
 }
 
 func Open(ctx context.Context, dbPath string) (*DB, error) {
@@ -120,10 +126,60 @@ func Open(ctx context.Context, dbPath string) (*DB, error) {
 }
 
 func (d *DB) WithWriteTx(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) error {
+	if d == nil {
+		return ErrDatabaseClosed
+	}
 	if fn == nil {
 		return errors.New("sqlite write tx callback must not be nil")
 	}
 
+	// Increment before writeMu so Tier 1 writers yield while Tier 0 queues.
+	d.hotPending.Add(1)
+	defer d.hotPending.Add(-1)
+
+	return d.execWriteTx(ctx, fn)
+}
+
+func (d *DB) HasHotWrites() bool {
+	return d != nil && d.hotPending.Load() > 0
+}
+
+// WithBackgroundWriteTx yields briefly while Tier 0 hot writes queue, bounded to prevent starvation.
+func (d *DB) WithBackgroundWriteTx(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) error {
+	if d == nil {
+		return ErrDatabaseClosed
+	}
+	if fn == nil {
+		return errors.New("sqlite write tx callback must not be nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if d.hotPending.Load() > 0 {
+		deadline := time.Now().Add(bgYieldMaxWait)
+		timer := time.NewTimer(bgYieldStep)
+		defer timer.Stop()
+
+		for d.hotPending.Load() > 0 {
+			if time.Now().After(deadline) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-timer.C:
+			}
+			if d.hotPending.Load() > 0 && time.Now().Before(deadline) {
+				timer.Reset(bgYieldStep)
+			}
+		}
+	}
+
+	return d.execWriteTx(ctx, fn)
+}
+
+func (d *DB) execWriteTx(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) error {
 	d.closeMu.RLock()
 	defer d.closeMu.RUnlock()
 	if d.closed {
@@ -156,10 +212,16 @@ func (d *DB) WithWriteTx(ctx context.Context, fn func(ctx context.Context, tx *s
 }
 
 func (d *DB) Reader() *sql.DB {
+	if d == nil {
+		return nil
+	}
 	return d.reader
 }
 
 func (d *DB) PingContext(ctx context.Context) error {
+	if d == nil {
+		return ErrDatabaseClosed
+	}
 	d.closeMu.RLock()
 	defer d.closeMu.RUnlock()
 	if d.closed {
@@ -169,6 +231,9 @@ func (d *DB) PingContext(ctx context.Context) error {
 }
 
 func (d *DB) Close() error {
+	if d == nil {
+		return nil
+	}
 	d.closeMu.Lock()
 	defer d.closeMu.Unlock()
 	if d.closed {
@@ -179,6 +244,9 @@ func (d *DB) Close() error {
 }
 
 func (d *DB) Path() string {
+	if d == nil {
+		return ""
+	}
 	return d.path
 }
 

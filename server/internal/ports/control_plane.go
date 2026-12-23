@@ -148,4 +148,7 @@ type ControlPlaneStore interface {
 	UpdateRunStatus(ctx context.Context, params UpdateRunStatusParams) (Run, error)
 	UpsertNode(ctx context.Context, params UpsertNodeParams) (Node, error)
 	ListNodesByRun(ctx context.Context, tenantID identity.TenantID, runID identity.BinaryUUID) ([]Node, error)
+	AtomicEmit(ctx context.Context, params AtomicEmitParams) (EmitResult, error)
+	ReplayAfter(ctx context.Context, params ReplayAfterParams) ([]Event, error)
+	GetOutboxHealth(ctx context.Context, nowUs int64) (OutboxHealth, error)
 }

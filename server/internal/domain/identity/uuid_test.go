@@ -5,6 +5,7 @@ import (
 	"crypto/sha1" //nolint:gosec // RFC 9562 UUIDv5 explicitly mandates SHA-1; test-only verification.
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/archite-os/archite/server/internal/domain/identity"
 )
@@ -337,4 +338,114 @@ func TestFrozenUUIDv5Derivation(t *testing.T) {
 			t.Fatalf("frozen UUID %s Version() = %d, want 5", id, id.Version())
 		}
 	}
+}
+
+func TestNewUUIDv7(t *testing.T) {
+	t.Parallel()
+
+	const count = 1000
+	seen := make(map[identity.BinaryUUID]struct{}, count)
+	beforeMs := time.Now().UTC().UnixMilli()
+
+	for range count {
+		u, err := identity.NewUUIDv7()
+		if err != nil {
+			t.Fatalf("NewUUIDv7() unexpected error: %v", err)
+		}
+		if err := u.Validate(); err != nil {
+			t.Fatalf("NewUUIDv7() failed Validate(): %v", err)
+		}
+		if u.Version() != 7 {
+			t.Fatalf("Version() = %d, want 7", u.Version())
+		}
+		if (u[8] & 0xc0) != 0x80 {
+			t.Fatalf("variant bits = 0x%02x, want 10xx (0x80 mask)", u[8]&0xc0)
+		}
+		parsed, err := identity.ParseBinaryUUID(u.String())
+		if err != nil {
+			t.Fatalf("ParseBinaryUUID(%q) unexpected error: %v", u.String(), err)
+		}
+		if parsed != u {
+			t.Fatalf("round-trip mismatch: got %v, want %v", parsed, u)
+		}
+		if _, dup := seen[u]; dup {
+			t.Fatalf("duplicate UUIDv7 generated: %s", u)
+		}
+		seen[u] = struct{}{}
+	}
+
+	afterMs := time.Now().UTC().UnixMilli()
+	for u := range seen {
+		ms := decodeUUIDv7Millis(u)
+		if ms < beforeMs || ms > afterMs {
+			t.Fatalf("encoded ms %d outside [%d, %d] (UUID %s)", ms, beforeMs, afterMs, u)
+		}
+	}
+}
+
+func TestNewUUIDv7At(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		ts   time.Time
+		ms   int64
+	}{
+		{name: "epoch_zero", ts: time.UnixMilli(0).UTC(), ms: 0},
+		{name: "sample_2024", ts: time.UnixMilli(1715000000123).UTC(), ms: 1715000000123},
+		{name: "max_48bit", ts: time.UnixMilli((int64(1) << 48) - 1).UTC(), ms: (int64(1) << 48) - 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			u, err := identity.NewUUIDv7At(tc.ts)
+			if err != nil {
+				t.Fatalf("NewUUIDv7At(%d) unexpected error: %v", tc.ms, err)
+			}
+			if err := u.Validate(); err != nil {
+				t.Fatalf("Validate() unexpected error: %v", err)
+			}
+			if u.Version() != 7 {
+				t.Fatalf("Version() = %d, want 7", u.Version())
+			}
+			if (u[8] & 0xc0) != 0x80 {
+				t.Fatalf("variant bits = 0x%02x, want 0x80", u[8]&0xc0)
+			}
+			if gotMs := decodeUUIDv7Millis(u); gotMs != tc.ms {
+				t.Fatalf("decoded ms = %d, want %d", gotMs, tc.ms)
+			}
+		})
+	}
+
+	// Lexicographical byte ordering follows millisecond timestamp.
+	u1, err := identity.NewUUIDv7At(time.UnixMilli(1715000000100).UTC())
+	if err != nil {
+		t.Fatalf("NewUUIDv7At(u1): %v", err)
+	}
+	u2, err := identity.NewUUIDv7At(time.UnixMilli(1715000000101).UTC())
+	if err != nil {
+		t.Fatalf("NewUUIDv7At(u2): %v", err)
+	}
+	if bytes.Compare(u1[:], u2[:]) >= 0 {
+		t.Fatalf("expected u1 (%s) < u2 (%s)", u1, u2)
+	}
+
+	for _, bad := range []time.Time{
+		time.UnixMilli(-1).UTC(),
+		time.UnixMilli(int64(1) << 48).UTC(),
+	} {
+		if _, err := identity.NewUUIDv7At(bad); !errors.Is(err, identity.ErrInvalidUUID) {
+			t.Fatalf("NewUUIDv7At(%v) err = %v, want ErrInvalidUUID", bad, err)
+		}
+	}
+}
+
+func decodeUUIDv7Millis(u identity.BinaryUUID) int64 {
+	return (int64(u[0]) << 40) |
+		(int64(u[1]) << 32) |
+		(int64(u[2]) << 24) |
+		(int64(u[3]) << 16) |
+		(int64(u[4]) << 8) |
+		int64(u[5])
 }

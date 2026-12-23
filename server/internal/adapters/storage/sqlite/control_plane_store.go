@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	modernsqlite "modernc.org/sqlite"
@@ -21,16 +22,73 @@ const (
 	sqliteConstraintUnique     = 2067
 )
 
-var _ ports.ControlPlaneStore = (*ControlPlaneStore)(nil)
+var (
+	_ ports.ControlPlaneStore = (*ControlPlaneStore)(nil)
+	_ ports.OutboxStore       = (*ControlPlaneStore)(nil)
+	_ ports.OutboxPurgeStore  = (*ControlPlaneStore)(nil)
+)
 
-// ControlPlaneStore implements ports.ControlPlaneStore backed by SQLite and sqlcgen.
+// ControlPlaneStore implements ports.ControlPlaneStore, ports.OutboxStore, and ports.OutboxPurgeStore.
 type ControlPlaneStore struct {
-	db *DB
+	db                      *DB
+	defaultMaxOutboxPending int64
+	wakeupMu                sync.RWMutex
+	wakeupFn                func()
+	// afterEmitHook is a test-only seam invoked at the end of AtomicEmit,
+	// inside the write transaction, before commit. Production code leaves it
+	// nil. Tests set it via SetAfterEmitHook (see export_test.go) to force
+	// mid-tx rollback.
+	//
+	// Concurrency contract: SetAfterEmitHook must be called single-goroutine,
+	// before any AtomicEmit call on this store. There is no mutex around the
+	// field; setting it concurrently with AtomicEmit is a data race. The
+	// current test usage respects this (every test that sets a hook runs
+	// sequentially on its own store).
+	afterEmitHook           func(ctx context.Context, tx *sql.Tx) error
+}
+
+type ControlPlaneOption func(*ControlPlaneStore)
+
+// DefaultMaxOutboxPending is the fail-safe ceiling applied when a non-positive
+// value is passed to WithDefaultMaxOutboxPending.
+const DefaultMaxOutboxPending int64 = 1024
+
+func WithDefaultMaxOutboxPending(maxPending int64) ControlPlaneOption {
+	return func(s *ControlPlaneStore) {
+		if maxPending <= 0 {
+			maxPending = DefaultMaxOutboxPending
+		}
+		s.defaultMaxOutboxPending = maxPending
+	}
+}
+
+// WithOutboxBackpressureDisabled explicitly sets defaultMaxOutboxPending to 0
+// (no limit in outbox_store.go).
+func WithOutboxBackpressureDisabled() ControlPlaneOption {
+	return func(s *ControlPlaneStore) {
+		s.defaultMaxOutboxPending = 0
+	}
 }
 
 // NewControlPlaneStore constructs a SQLite-backed ControlPlaneStore.
 func NewControlPlaneStore(db *DB) *ControlPlaneStore {
 	return &ControlPlaneStore{db: db}
+}
+
+func NewControlPlaneStoreWithOptions(db *DB, opts ...ControlPlaneOption) *ControlPlaneStore {
+	s := &ControlPlaneStore{db: db}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
+}
+
+func (s *ControlPlaneStore) SetOutboxWakeup(fn func()) {
+	s.wakeupMu.Lock()
+	s.wakeupFn = fn
+	s.wakeupMu.Unlock()
 }
 
 func (s *ControlPlaneStore) CreateRun(ctx context.Context, params ports.CreateRunParams) (ports.Run, error) {
@@ -75,7 +133,7 @@ func (s *ControlPlaneStore) CreateRun(ctx context.Context, params ports.CreateRu
 		updatedAtUs = createdAtUs
 	}
 
-	var row sqlcgen.Run
+	var out ports.Run
 	err := s.db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		created, err := sqlcgen.New(tx).CreateRun(ctx, sqlcgen.CreateRunParams{
 			TenantID:    params.TenantID,
@@ -88,13 +146,13 @@ func (s *ControlPlaneStore) CreateRun(ctx context.Context, params ports.CreateRu
 		if err != nil {
 			return mapSQLiteError(err)
 		}
-		row = created
+		out = toPortRunFields(created.TenantID, created.RunID, created.Status, created.NextRunSeq, created.CreatedAtUs, created.UpdatedAtUs)
 		return nil
 	})
 	if err != nil {
 		return ports.Run{}, err
 	}
-	return toPortRun(row), nil
+	return out, nil
 }
 
 func (s *ControlPlaneStore) GetRun(ctx context.Context, tenantID identity.TenantID, runID identity.BinaryUUID) (ports.Run, error) {
@@ -115,7 +173,7 @@ func (s *ControlPlaneStore) GetRun(ctx context.Context, tenantID identity.Tenant
 	if err != nil {
 		return ports.Run{}, mapSQLiteError(err)
 	}
-	return toPortRun(row), nil
+	return toPortRunFields(row.TenantID, row.RunID, row.Status, row.NextRunSeq, row.CreatedAtUs, row.UpdatedAtUs), nil
 }
 
 func (s *ControlPlaneStore) ListRuns(ctx context.Context, filter ports.ListRunsFilter) (ports.ListRunsPage, error) {
@@ -147,55 +205,79 @@ func (s *ControlPlaneStore) ListRuns(ctx context.Context, filter ports.ListRunsF
 	rowLimit := int64(limit) + 1
 
 	q := sqlcgen.New(s.db.Reader())
-	var rows []sqlcgen.Run
+	var runs []ports.Run
 	var err error
 
 	switch {
 	case filter.Cursor == nil && filter.Status == nil:
-		rows, err = q.ListRunsFirstPage(ctx, sqlcgen.ListRunsFirstPageParams{
+		rows, qErr := q.ListRunsFirstPage(ctx, sqlcgen.ListRunsFirstPageParams{
 			TenantID: filter.TenantID,
 			RowLimit: rowLimit,
 		})
+		err = qErr
+		if err == nil {
+			runs = make([]ports.Run, len(rows))
+			for i, r := range rows {
+				runs[i] = toPortRunFields(r.TenantID, r.RunID, r.Status, r.NextRunSeq, r.CreatedAtUs, r.UpdatedAtUs)
+			}
+		}
 	case filter.Cursor == nil && filter.Status != nil:
-		rows, err = q.ListRunsFirstPageByStatus(ctx, sqlcgen.ListRunsFirstPageByStatusParams{
+		rows, qErr := q.ListRunsFirstPageByStatus(ctx, sqlcgen.ListRunsFirstPageByStatusParams{
 			TenantID: filter.TenantID,
 			Status:   string(*filter.Status),
 			RowLimit: rowLimit,
 		})
+		err = qErr
+		if err == nil {
+			runs = make([]ports.Run, len(rows))
+			for i, r := range rows {
+				runs[i] = toPortRunFields(r.TenantID, r.RunID, r.Status, r.NextRunSeq, r.CreatedAtUs, r.UpdatedAtUs)
+			}
+		}
 	case filter.Cursor != nil && filter.Status == nil:
-		rows, err = q.ListRunsAfterCursor(ctx, sqlcgen.ListRunsAfterCursorParams{
+		rows, qErr := q.ListRunsAfterCursor(ctx, sqlcgen.ListRunsAfterCursorParams{
 			TenantID:          filter.TenantID,
 			CursorCreatedAtUs: filter.Cursor.CreatedAtUs,
 			CursorRunID:       filter.Cursor.RunID,
 			RowLimit:          rowLimit,
 		})
+		err = qErr
+		if err == nil {
+			runs = make([]ports.Run, len(rows))
+			for i, r := range rows {
+				runs[i] = toPortRunFields(r.TenantID, r.RunID, r.Status, r.NextRunSeq, r.CreatedAtUs, r.UpdatedAtUs)
+			}
+		}
 	default:
-		rows, err = q.ListRunsAfterCursorByStatus(ctx, sqlcgen.ListRunsAfterCursorByStatusParams{
+		rows, qErr := q.ListRunsAfterCursorByStatus(ctx, sqlcgen.ListRunsAfterCursorByStatusParams{
 			TenantID:          filter.TenantID,
 			Status:            string(*filter.Status),
 			CursorCreatedAtUs: filter.Cursor.CreatedAtUs,
 			CursorRunID:       filter.Cursor.RunID,
 			RowLimit:          rowLimit,
 		})
+		err = qErr
+		if err == nil {
+			runs = make([]ports.Run, len(rows))
+			for i, r := range rows {
+				runs[i] = toPortRunFields(r.TenantID, r.RunID, r.Status, r.NextRunSeq, r.CreatedAtUs, r.UpdatedAtUs)
+			}
+		}
 	}
 	if err != nil {
 		return ports.ListRunsPage{}, mapSQLiteError(err)
 	}
 
 	var nextCursor *ports.RunCursor
-	if len(rows) > limit {
-		rows = rows[:limit]
-		last := rows[len(rows)-1]
+	if len(runs) > limit {
+		runs = runs[:limit]
+		last := runs[len(runs)-1]
 		nextCursor = &ports.RunCursor{
 			CreatedAtUs: last.CreatedAtUs,
 			RunID:       last.RunID,
 		}
 	}
 
-	runs := make([]ports.Run, len(rows))
-	for i, row := range rows {
-		runs[i] = toPortRun(row)
-	}
 	return ports.ListRunsPage{
 		Runs:       runs,
 		NextCursor: nextCursor,
@@ -226,7 +308,7 @@ func (s *ControlPlaneStore) UpdateRunStatus(ctx context.Context, params ports.Up
 		updatedAtUs = time.Now().UTC().UnixMicro()
 	}
 
-	var row sqlcgen.Run
+	var out ports.Run
 	err := s.db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		q := sqlcgen.New(tx)
 		if params.ExpectedStatus == nil {
@@ -239,7 +321,7 @@ func (s *ControlPlaneStore) UpdateRunStatus(ctx context.Context, params ports.Up
 			if err != nil {
 				return mapSQLiteError(err)
 			}
-			row = updated
+			out = toPortRunFields(updated.TenantID, updated.RunID, updated.Status, updated.NextRunSeq, updated.CreatedAtUs, updated.UpdatedAtUs)
 			return nil
 		}
 
@@ -251,7 +333,7 @@ func (s *ControlPlaneStore) UpdateRunStatus(ctx context.Context, params ports.Up
 			ExpectedStatus: string(*params.ExpectedStatus),
 		})
 		if err == nil {
-			row = updated
+			out = toPortRunFields(updated.TenantID, updated.RunID, updated.Status, updated.NextRunSeq, updated.CreatedAtUs, updated.UpdatedAtUs)
 			return nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -269,7 +351,7 @@ func (s *ControlPlaneStore) UpdateRunStatus(ctx context.Context, params ports.Up
 	if err != nil {
 		return ports.Run{}, err
 	}
-	return toPortRun(row), nil
+	return out, nil
 }
 
 func (s *ControlPlaneStore) UpsertNode(ctx context.Context, params ports.UpsertNodeParams) (ports.Node, error) {
@@ -395,14 +477,21 @@ func mapSQLiteError(err error) error {
 	return err
 }
 
-func toPortRun(row sqlcgen.Run) ports.Run {
+func toPortRunFields(
+	tenantID identity.TenantID,
+	runID identity.BinaryUUID,
+	status string,
+	nextRunSeq int64,
+	createdAtUs int64,
+	updatedAtUs int64,
+) ports.Run {
 	return ports.Run{
-		TenantID:    row.TenantID,
-		RunID:       row.RunID,
-		Status:      ports.RunStatus(row.Status),
-		NextRunSeq:  row.NextRunSeq,
-		CreatedAtUs: row.CreatedAtUs,
-		UpdatedAtUs: row.UpdatedAtUs,
+		TenantID:    tenantID,
+		RunID:       runID,
+		Status:      ports.RunStatus(status),
+		NextRunSeq:  nextRunSeq,
+		CreatedAtUs: createdAtUs,
+		UpdatedAtUs: updatedAtUs,
 	}
 }
 

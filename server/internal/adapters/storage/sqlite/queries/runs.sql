@@ -76,3 +76,23 @@ WHERE tenant_id = sqlc.arg(tenant_id)
   )
 ORDER BY created_at_us DESC, run_id DESC
 LIMIT sqlc.arg(row_limit);
+
+-- name: AllocNextRunSeq :one
+UPDATE runs
+SET next_run_seq = next_run_seq + 1,
+    updated_at_us = sqlc.arg(updated_at_us)
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND run_id = sqlc.arg(run_id)
+RETURNING tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us;
+
+-- name: GetRunReplayBounds :one
+SELECT next_run_seq, min_retained_run_seq
+FROM runs
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND run_id = sqlc.arg(run_id);
+
+-- name: AdvanceMinRetainedRunSeq :execrows
+UPDATE runs
+SET min_retained_run_seq = MAX(min_retained_run_seq, CAST(sqlc.arg(min_retained_run_seq) AS INTEGER))
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND run_id = sqlc.arg(run_id);

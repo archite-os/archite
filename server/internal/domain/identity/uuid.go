@@ -2,12 +2,14 @@
 package identity
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"database/sql/driver"
 	"encoding"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"time"
 )
 
 var (
@@ -45,6 +47,39 @@ var (
 	_ encoding.TextUnmarshaler = (*BinaryUUID)(nil)
 	_ fmt.Stringer            = BinaryUUID{}
 )
+
+// NewUUIDv7 generates an RFC 9562 UUIDv7 using current UTC time and crypto/rand.
+func NewUUIDv7() (BinaryUUID, error) {
+	return NewUUIDv7At(time.Now().UTC())
+}
+
+// NewUUIDv7At generates an RFC 9562 UUIDv7 encoding the 48-bit Unix ms timestamp of now.
+func NewUUIDv7At(now time.Time) (BinaryUUID, error) {
+	ms := now.UnixMilli()
+	const maxUUIDv7Millis = int64(1)<<48 - 1
+	if ms < 0 || ms > maxUUIDv7Millis {
+		return BinaryUUID{}, fmt.Errorf("%w: timestamp out of 48-bit UUIDv7 range", ErrInvalidUUID)
+	}
+
+	var u BinaryUUID
+	if _, err := rand.Read(u[6:]); err != nil {
+		return BinaryUUID{}, fmt.Errorf("read UUIDv7 randomness: %w", err)
+	}
+
+	u[0] = byte((ms >> 40) & 0xff)
+	u[1] = byte((ms >> 32) & 0xff)
+	u[2] = byte((ms >> 24) & 0xff)
+	u[3] = byte((ms >> 16) & 0xff)
+	u[4] = byte((ms >> 8) & 0xff)
+	u[5] = byte(ms & 0xff)
+	u[6] = (u[6] & 0x0f) | 0x70
+	u[8] = (u[8] & 0x3f) | 0x80
+
+	if err := u.Validate(); err != nil {
+		return BinaryUUID{}, err
+	}
+	return u, nil
+}
 
 // ParseBinaryUUID parses a strict lowercase 36-character hyphenated RFC 9562 UUID
 // with version in {4, 5, 7}, RFC 9562 variant (10xx), and non-Nil/non-Max value.

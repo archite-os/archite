@@ -19,13 +19,41 @@ type Node struct {
 	UpdatedAtUs       int64
 }
 
+type OutboxEvent struct {
+	EventID         identity.BinaryUUID
+	TenantID        identity.TenantID
+	RunID           identity.BinaryUUID
+	RunSeq          int64
+	EventType       string
+	PayloadBytes    []byte
+	Status          string
+	Attempts        int64
+	NextAttemptAtUs int64
+	LastError       string
+	OccurredAtUs    int64
+	CreatedAtUs     int64
+	DispatchedAtUs  int64
+}
+
 type Run struct {
-	TenantID    identity.TenantID
-	RunID       identity.BinaryUUID
-	Status      string
-	NextRunSeq  int64
-	CreatedAtUs int64
-	UpdatedAtUs int64
+	TenantID          identity.TenantID
+	RunID             identity.BinaryUUID
+	Status            string
+	NextRunSeq        int64
+	CreatedAtUs       int64
+	UpdatedAtUs       int64
+	MinRetainedRunSeq int64
+}
+
+type RunEventsReplay struct {
+	TenantID         identity.TenantID
+	RunID            identity.BinaryUUID
+	RunSeq           int64
+	EventID          identity.BinaryUUID
+	EventType        string
+	ServerEventBytes []byte
+	RecordedAtUs     int64
+	RetainUntilUs    int64
 }
 
 type Tenant struct {
