@@ -520,3 +520,433 @@ func TestMigrationParserAndValidation(t *testing.T) {
 		}
 	})
 }
+
+func TestMigrate0002IdempotentAndStrict(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("first Migrate: %v", err)
+	}
+	if err := SeedSystemTenants(ctx, db); err != nil {
+		t.Fatalf("SeedSystemTenants: %v", err)
+	}
+
+	var v2Name string
+	var firstAppliedAt int64
+	if err := db.Reader().QueryRowContext(
+		ctx,
+		"SELECT name, applied_at_us FROM schema_migrations WHERE version = 2",
+	).Scan(&v2Name, &firstAppliedAt); err != nil {
+		t.Fatalf("query schema_migrations v2: %v", err)
+	}
+	if v2Name != "outbox_and_replay" {
+		t.Fatalf("v2 migration name = %q, want outbox_and_replay", v2Name)
+	}
+
+	// Idempotent re-run must keep v2 applied_at_us untouched.
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	var secondAppliedAt int64
+	if err := db.Reader().QueryRowContext(
+		ctx,
+		"SELECT applied_at_us FROM schema_migrations WHERE version = 2",
+	).Scan(&secondAppliedAt); err != nil {
+		t.Fatalf("query schema_migrations v2 after second Migrate: %v", err)
+	}
+	if secondAppliedAt != firstAppliedAt {
+		t.Fatalf("v2 applied_at_us changed on re-run: %d -> %d", firstAppliedAt, secondAppliedAt)
+	}
+
+	for _, table := range []string{"outbox_events", "run_events_replay", "runs"} {
+		var strict int
+		if err := db.Reader().QueryRowContext(
+			ctx,
+			"SELECT strict FROM pragma_table_list WHERE name = ?",
+			table,
+		).Scan(&strict); err != nil {
+			t.Fatalf("pragma_table_list(%q): %v", table, err)
+		}
+		if strict != 1 {
+			t.Fatalf("table %q strict = %d, want 1", table, strict)
+		}
+	}
+
+	runID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7 runID: %v", err)
+	}
+	evID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7 evID: %v", err)
+	}
+
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO runs (tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us) VALUES (?, ?, 'pending', 1, 100, 100)",
+			identity.SoloLocalTenantUUID,
+			runID,
+		)
+		return err
+	}); err != nil {
+		t.Fatalf("insert baseline run: %v", err)
+	}
+
+	var minRetained int64
+	if err := db.Reader().QueryRowContext(
+		ctx,
+		"SELECT min_retained_run_seq FROM runs WHERE tenant_id = ? AND run_id = ?",
+		identity.SoloLocalTenantUUID,
+		runID,
+	).Scan(&minRetained); err != nil {
+		t.Fatalf("query min_retained_run_seq: %v", err)
+	}
+	if minRetained != 1 {
+		t.Fatalf("default min_retained_run_seq = %d, want 1", minRetained)
+	}
+
+	// STRICT rejects non-INTEGER text values in INTEGER columns.
+	strictCases := []struct {
+		name string
+		sql  string
+		args []any
+	}{
+		{
+			name: "outbox_events.run_seq_text_strict",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, attempts, next_attempt_at_us, last_error, occurred_at_us, created_at_us, dispatched_at_us) VALUES (?, ?, ?, 'not-an-int', 'run.started', X'01', 'PENDING', 0, 100, '', 100, 100, 0)",
+			args: []any{evID, identity.SoloLocalTenantUUID, runID},
+		},
+		{
+			name: "run_events_replay.run_seq_text_strict",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 'not-an-int', ?, 'run.started', X'01', 100, 300000100)",
+			args: []any{identity.SoloLocalTenantUUID, runID, evID},
+		},
+		{
+			name: "runs.min_retained_run_seq_text_strict",
+			sql:  "UPDATE runs SET min_retained_run_seq = 'not-an-int' WHERE tenant_id = ? AND run_id = ?",
+			args: []any{identity.SoloLocalTenantUUID, runID},
+		},
+	}
+	for _, tc := range strictCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				_, execErr := tx.ExecContext(ctx, tc.sql, tc.args...)
+				return execErr
+			})
+			if err == nil {
+				t.Fatalf("%s: expected STRICT type error, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestOutboxAndReplayCheckConstraints(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if err := SeedSystemTenants(ctx, db); err != nil {
+		t.Fatalf("SeedSystemTenants: %v", err)
+	}
+
+	validRunID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7 validRunID: %v", err)
+	}
+	validEventID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7 validEventID: %v", err)
+	}
+
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO runs (tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us) VALUES (?, ?, 'pending', 1, 100, 100)",
+			identity.SoloLocalTenantUUID,
+			validRunID,
+		)
+		return err
+	}); err != nil {
+		t.Fatalf("insert baseline run: %v", err)
+	}
+
+	blob0 := make([]byte, 0)
+	blob15 := make([]byte, 15)
+	blob17 := make([]byte, 17)
+	textUUID := validEventID.String()
+
+	cases := []struct {
+		name string
+		sql  string
+		args []any
+	}{
+		// outbox_events UUID CHECKs
+		{
+			name: "outbox.event_id_0_bytes",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{blob0, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.event_id_15_bytes",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{blob15, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.event_id_17_bytes",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{blob17, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.event_id_text",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{textUUID, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.tenant_id_15_bytes",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{validEventID, blob15, validRunID},
+		},
+		{
+			name: "outbox.tenant_id_text",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{validEventID, textUUID, validRunID},
+		},
+		{
+			name: "outbox.run_id_17_bytes",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{validEventID, identity.SoloLocalTenantUUID, blob17},
+		},
+		{
+			name: "outbox.run_id_text",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{validEventID, identity.SoloLocalTenantUUID, textUUID},
+		},
+		// outbox_events value CHECKs
+		{
+			name: "outbox.invalid_status_lowercase",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'pending', 1, 1, 1)",
+			args: []any{validEventID, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.invalid_status_unknown",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'FAILED', 1, 1, 1)",
+			args: []any{validEventID, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.run_seq_zero",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 0, 'e', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{validEventID, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.empty_event_type",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, '', X'01', 'PENDING', 1, 1, 1)",
+			args: []any{validEventID, identity.SoloLocalTenantUUID, validRunID},
+		},
+		{
+			name: "outbox.negative_attempts",
+			sql:  "INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, attempts, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'e', X'01', 'PENDING', -1, 1, 1, 1)",
+			args: []any{validEventID, identity.SoloLocalTenantUUID, validRunID},
+		},
+		// run_events_replay UUID CHECKs
+		{
+			name: "replay.tenant_id_0_bytes",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'e', X'01', 1000, 300001000)",
+			args: []any{blob0, validRunID, validEventID},
+		},
+		{
+			name: "replay.tenant_id_text",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'e', X'01', 1000, 300001000)",
+			args: []any{textUUID, validRunID, validEventID},
+		},
+		{
+			name: "replay.run_id_15_bytes",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'e', X'01', 1000, 300001000)",
+			args: []any{identity.SoloLocalTenantUUID, blob15, validEventID},
+		},
+		{
+			name: "replay.run_id_text",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'e', X'01', 1000, 300001000)",
+			args: []any{identity.SoloLocalTenantUUID, textUUID, validEventID},
+		},
+		{
+			name: "replay.event_id_17_bytes",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'e', X'01', 1000, 300001000)",
+			args: []any{identity.SoloLocalTenantUUID, validRunID, blob17},
+		},
+		{
+			name: "replay.event_id_text",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'e', X'01', 1000, 300001000)",
+			args: []any{identity.SoloLocalTenantUUID, validRunID, textUUID},
+		},
+		// run_events_replay retention & value CHECKs
+		{
+			name: "replay.retain_until_below_5m",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'e', X'01', 1000, 300000999)",
+			args: []any{identity.SoloLocalTenantUUID, validRunID, validEventID},
+		},
+		{
+			name: "replay.run_seq_zero",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 0, ?, 'e', X'01', 1000, 300001000)",
+			args: []any{identity.SoloLocalTenantUUID, validRunID, validEventID},
+		},
+		{
+			name: "replay.empty_event_type",
+			sql:  "INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, '', X'01', 1000, 300001000)",
+			args: []any{identity.SoloLocalTenantUUID, validRunID, validEventID},
+		},
+		// runs.min_retained_run_seq CHECK
+		{
+			name: "runs.min_retained_run_seq_zero",
+			sql:  "UPDATE runs SET min_retained_run_seq = 0 WHERE tenant_id = ? AND run_id = ?",
+			args: []any{identity.SoloLocalTenantUUID, validRunID},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				_, execErr := tx.ExecContext(ctx, tc.sql, tc.args...)
+				return execErr
+			})
+			if err == nil {
+				t.Fatalf("%s: expected CHECK constraint error, got nil", tc.name)
+			}
+		})
+	}
+
+	// Exact +5m boundary and valid statuses must succeed.
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'run.started', X'01', 1000, 300001000)",
+			identity.SoloLocalTenantUUID,
+			validRunID,
+			validEventID,
+		); err != nil {
+			return err
+		}
+		for seq, status := range []string{"PENDING", "DISPATCHED", "QUARANTINED"} {
+			evID, idErr := identity.NewUUIDv7()
+			if idErr != nil {
+				return idErr
+			}
+			if _, err := tx.ExecContext(
+				ctx,
+				"INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, ?, 'run.started', X'01', ?, 100, 100, 100)",
+				evID,
+				identity.SoloLocalTenantUUID,
+				validRunID,
+				seq+1,
+				status,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("valid boundary inserts failed: %v", err)
+	}
+}
+
+func TestOutboxAndReplayOnDeleteRestrict(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if err := SeedSystemTenants(ctx, db); err != nil {
+		t.Fatalf("SeedSystemTenants: %v", err)
+	}
+
+	runID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7 runID: %v", err)
+	}
+	evID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7 evID: %v", err)
+	}
+
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO runs (tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us) VALUES (?, ?, 'pending', 2, 100, 100)",
+			identity.SoloLocalTenantUUID,
+			runID,
+		); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO outbox_events (event_id, tenant_id, run_id, run_seq, event_type, payload_bytes, status, next_attempt_at_us, occurred_at_us, created_at_us) VALUES (?, ?, ?, 1, 'run.started', X'01', 'PENDING', 100, 100, 100)",
+			evID,
+			identity.SoloLocalTenantUUID,
+			runID,
+		); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO run_events_replay (tenant_id, run_id, run_seq, event_id, event_type, server_event_bytes, recorded_at_us, retain_until_us) VALUES (?, ?, 1, ?, 'run.started', X'01', 100, 300000100)",
+			identity.SoloLocalTenantUUID,
+			runID,
+			evID,
+		)
+		return err
+	}); err != nil {
+		t.Fatalf("seed run + outbox + replay: %v", err)
+	}
+
+	// Reject deleting run or tenant while outbox_events + run_events_replay rows exist.
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM runs WHERE tenant_id = ? AND run_id = ?", identity.SoloLocalTenantUUID, runID)
+		return err
+	}); err == nil {
+		t.Fatal("deleting run with outbox/replay rows unexpectedly succeeded")
+	}
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM tenants WHERE tenant_id = ?", identity.SoloLocalTenantUUID)
+		return err
+	}); err == nil {
+		t.Fatal("deleting tenant with outbox/replay rows unexpectedly succeeded")
+	}
+
+	// Delete outbox row; run_events_replay alone still blocks deleting run/tenant.
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM outbox_events WHERE event_id = ?", evID)
+		return err
+	}); err != nil {
+		t.Fatalf("delete outbox row: %v", err)
+	}
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM runs WHERE tenant_id = ? AND run_id = ?", identity.SoloLocalTenantUUID, runID)
+		return err
+	}); err == nil {
+		t.Fatal("deleting run with replay row unexpectedly succeeded")
+	}
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM tenants WHERE tenant_id = ?", identity.SoloLocalTenantUUID)
+		return err
+	}); err == nil {
+		t.Fatal("deleting tenant with replay row unexpectedly succeeded")
+	}
+
+	// Delete replay row, then run, then tenant bottom-up.
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM run_events_replay WHERE tenant_id = ? AND run_id = ? AND run_seq = 1", identity.SoloLocalTenantUUID, runID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM runs WHERE tenant_id = ? AND run_id = ?", identity.SoloLocalTenantUUID, runID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM tenants WHERE tenant_id = ?", identity.SoloLocalTenantUUID)
+		return err
+	}); err != nil {
+		t.Fatalf("bottom-up deletion failed: %v", err)
+	}
+}

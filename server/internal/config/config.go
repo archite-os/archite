@@ -5,11 +5,37 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/archite-os/archite/server/internal/ports"
 )
 
-const DefaultShutdownTimeout = 5 * time.Second
+const (
+	DefaultShutdownTimeout          = 5 * time.Second
+	DefaultOutboxPollInterval       = 250 * time.Millisecond
+	DefaultOutboxPurgeInterval      = 15 * time.Second
+	DefaultOutboxDispatchedRetention = 1 * time.Minute
+	DefaultReplayRetention          = ports.MinReplayRetention
+	DefaultOutboxMaxPending         = int64(10_000)
+	DefaultOutboxBatchSize          = 64
+	DefaultOutboxRetryBase          = 100 * time.Millisecond
+	DefaultOutboxRetryMax           = 30 * time.Second
+	DefaultEventBusBufferSize       = 64
+)
+
+type OutboxConfig struct {
+	PollInterval              time.Duration
+	PurgeInterval             time.Duration
+	OutboxDispatchedRetention time.Duration
+	ReplayRetention           time.Duration
+	MaxPending                int64
+	BatchSize                 int
+	RetryBase                 time.Duration
+	RetryMax                  time.Duration
+	EventBusBufferSize        int
+}
 
 type Config struct {
 	Version         string
@@ -19,6 +45,7 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	LogLevel        slog.Level
 	LogFormat       string
+	Outbox          OutboxConfig
 }
 
 func Load(version string) Config {
@@ -31,7 +58,58 @@ func Load(version string) Config {
 		ShutdownTimeout: DefaultShutdownTimeout,
 		LogLevel:        parseLogLevel(os.Getenv("ARCHITE_LOG_LEVEL")),
 		LogFormat:       parseLogFormat(os.Getenv("ARCHITE_LOG")),
+		Outbox:          loadOutboxConfig(),
 	}
+}
+
+func loadOutboxConfig() OutboxConfig {
+	return OutboxConfig{
+		PollInterval:              parseDurationEnv("ARCHITE_OUTBOX_POLL_INTERVAL", DefaultOutboxPollInterval),
+		PurgeInterval:             parseDurationEnv("ARCHITE_PURGE_INTERVAL", DefaultOutboxPurgeInterval),
+		OutboxDispatchedRetention: parseDurationEnv("ARCHITE_OUTBOX_DISPATCHED_RETENTION", DefaultOutboxDispatchedRetention),
+		ReplayRetention:           parseDurationEnv("ARCHITE_REPLAY_RETENTION", DefaultReplayRetention),
+		MaxPending:                parseInt64Env("ARCHITE_OUTBOX_MAX_PENDING", DefaultOutboxMaxPending),
+		BatchSize:                 DefaultOutboxBatchSize,
+		RetryBase:                 DefaultOutboxRetryBase,
+		RetryMax:                  DefaultOutboxRetryMax,
+		EventBusBufferSize:        parseIntEnv("ARCHITE_EVENTBUS_BUFFER_SIZE", DefaultEventBusBufferSize),
+	}
+}
+
+func parseDurationEnv(key string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return fallback
+	}
+	return d
+}
+
+func parseInt64Env(key string, fallback int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return fallback
+	}
+	return v
+}
+
+func parseIntEnv(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return v
 }
 
 func absOrEmpty(p string) string {

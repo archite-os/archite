@@ -11,6 +11,65 @@ import (
 	identity "github.com/archite-os/archite/server/internal/domain/identity"
 )
 
+const advanceMinRetainedRunSeq = `-- name: AdvanceMinRetainedRunSeq :execrows
+UPDATE runs
+SET min_retained_run_seq = MAX(min_retained_run_seq, CAST(?1 AS INTEGER))
+WHERE tenant_id = ?2
+  AND run_id = ?3
+`
+
+type AdvanceMinRetainedRunSeqParams struct {
+	MinRetainedRunSeq int64
+	TenantID          identity.TenantID
+	RunID             identity.BinaryUUID
+}
+
+func (q *Queries) AdvanceMinRetainedRunSeq(ctx context.Context, arg AdvanceMinRetainedRunSeqParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, advanceMinRetainedRunSeq, arg.MinRetainedRunSeq, arg.TenantID, arg.RunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const allocNextRunSeq = `-- name: AllocNextRunSeq :one
+UPDATE runs
+SET next_run_seq = next_run_seq + 1,
+    updated_at_us = ?1
+WHERE tenant_id = ?2
+  AND run_id = ?3
+RETURNING tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us
+`
+
+type AllocNextRunSeqParams struct {
+	UpdatedAtUs int64
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+}
+
+type AllocNextRunSeqRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) AllocNextRunSeq(ctx context.Context, arg AllocNextRunSeqParams) (AllocNextRunSeqRow, error) {
+	row := q.db.QueryRowContext(ctx, allocNextRunSeq, arg.UpdatedAtUs, arg.TenantID, arg.RunID)
+	var i AllocNextRunSeqRow
+	err := row.Scan(
+		&i.TenantID,
+		&i.RunID,
+		&i.Status,
+		&i.NextRunSeq,
+		&i.CreatedAtUs,
+		&i.UpdatedAtUs,
+	)
+	return i, err
+}
+
 const createRun = `-- name: CreateRun :one
 INSERT INTO runs (
     tenant_id,
@@ -39,7 +98,16 @@ type CreateRunParams struct {
 	UpdatedAtUs int64
 }
 
-func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (Run, error) {
+type CreateRunRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (CreateRunRow, error) {
 	row := q.db.QueryRowContext(ctx, createRun,
 		arg.TenantID,
 		arg.RunID,
@@ -48,7 +116,7 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (Run, erro
 		arg.CreatedAtUs,
 		arg.UpdatedAtUs,
 	)
-	var i Run
+	var i CreateRunRow
 	err := row.Scan(
 		&i.TenantID,
 		&i.RunID,
@@ -72,9 +140,18 @@ type GetRunParams struct {
 	RunID    identity.BinaryUUID
 }
 
-func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (Run, error) {
+type GetRunRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error) {
 	row := q.db.QueryRowContext(ctx, getRun, arg.TenantID, arg.RunID)
-	var i Run
+	var i GetRunRow
 	err := row.Scan(
 		&i.TenantID,
 		&i.RunID,
@@ -83,6 +160,30 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (Run, error) {
 		&i.CreatedAtUs,
 		&i.UpdatedAtUs,
 	)
+	return i, err
+}
+
+const getRunReplayBounds = `-- name: GetRunReplayBounds :one
+SELECT next_run_seq, min_retained_run_seq
+FROM runs
+WHERE tenant_id = ?1
+  AND run_id = ?2
+`
+
+type GetRunReplayBoundsParams struct {
+	TenantID identity.TenantID
+	RunID    identity.BinaryUUID
+}
+
+type GetRunReplayBoundsRow struct {
+	NextRunSeq        int64
+	MinRetainedRunSeq int64
+}
+
+func (q *Queries) GetRunReplayBounds(ctx context.Context, arg GetRunReplayBoundsParams) (GetRunReplayBoundsRow, error) {
+	row := q.db.QueryRowContext(ctx, getRunReplayBounds, arg.TenantID, arg.RunID)
+	var i GetRunReplayBoundsRow
+	err := row.Scan(&i.NextRunSeq, &i.MinRetainedRunSeq)
 	return i, err
 }
 
@@ -105,7 +206,16 @@ type ListRunsAfterCursorParams struct {
 	RowLimit          int64
 }
 
-func (q *Queries) ListRunsAfterCursor(ctx context.Context, arg ListRunsAfterCursorParams) ([]Run, error) {
+type ListRunsAfterCursorRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) ListRunsAfterCursor(ctx context.Context, arg ListRunsAfterCursorParams) ([]ListRunsAfterCursorRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRunsAfterCursor,
 		arg.TenantID,
 		arg.CursorCreatedAtUs,
@@ -116,9 +226,9 @@ func (q *Queries) ListRunsAfterCursor(ctx context.Context, arg ListRunsAfterCurs
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Run
+	var items []ListRunsAfterCursorRow
 	for rows.Next() {
-		var i Run
+		var i ListRunsAfterCursorRow
 		if err := rows.Scan(
 			&i.TenantID,
 			&i.RunID,
@@ -161,7 +271,16 @@ type ListRunsAfterCursorByStatusParams struct {
 	RowLimit          int64
 }
 
-func (q *Queries) ListRunsAfterCursorByStatus(ctx context.Context, arg ListRunsAfterCursorByStatusParams) ([]Run, error) {
+type ListRunsAfterCursorByStatusRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) ListRunsAfterCursorByStatus(ctx context.Context, arg ListRunsAfterCursorByStatusParams) ([]ListRunsAfterCursorByStatusRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRunsAfterCursorByStatus,
 		arg.TenantID,
 		arg.Status,
@@ -173,9 +292,9 @@ func (q *Queries) ListRunsAfterCursorByStatus(ctx context.Context, arg ListRunsA
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Run
+	var items []ListRunsAfterCursorByStatusRow
 	for rows.Next() {
-		var i Run
+		var i ListRunsAfterCursorByStatusRow
 		if err := rows.Scan(
 			&i.TenantID,
 			&i.RunID,
@@ -210,15 +329,24 @@ type ListRunsFirstPageParams struct {
 	RowLimit int64
 }
 
-func (q *Queries) ListRunsFirstPage(ctx context.Context, arg ListRunsFirstPageParams) ([]Run, error) {
+type ListRunsFirstPageRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) ListRunsFirstPage(ctx context.Context, arg ListRunsFirstPageParams) ([]ListRunsFirstPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRunsFirstPage, arg.TenantID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Run
+	var items []ListRunsFirstPageRow
 	for rows.Next() {
-		var i Run
+		var i ListRunsFirstPageRow
 		if err := rows.Scan(
 			&i.TenantID,
 			&i.RunID,
@@ -255,15 +383,24 @@ type ListRunsFirstPageByStatusParams struct {
 	RowLimit int64
 }
 
-func (q *Queries) ListRunsFirstPageByStatus(ctx context.Context, arg ListRunsFirstPageByStatusParams) ([]Run, error) {
+type ListRunsFirstPageByStatusRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) ListRunsFirstPageByStatus(ctx context.Context, arg ListRunsFirstPageByStatusParams) ([]ListRunsFirstPageByStatusRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRunsFirstPageByStatus, arg.TenantID, arg.Status, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Run
+	var items []ListRunsFirstPageByStatusRow
 	for rows.Next() {
-		var i Run
+		var i ListRunsFirstPageByStatusRow
 		if err := rows.Scan(
 			&i.TenantID,
 			&i.RunID,
@@ -301,14 +438,23 @@ type UpdateRunStatusParams struct {
 	RunID       identity.BinaryUUID
 }
 
-func (q *Queries) UpdateRunStatus(ctx context.Context, arg UpdateRunStatusParams) (Run, error) {
+type UpdateRunStatusRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) UpdateRunStatus(ctx context.Context, arg UpdateRunStatusParams) (UpdateRunStatusRow, error) {
 	row := q.db.QueryRowContext(ctx, updateRunStatus,
 		arg.Status,
 		arg.UpdatedAtUs,
 		arg.TenantID,
 		arg.RunID,
 	)
-	var i Run
+	var i UpdateRunStatusRow
 	err := row.Scan(
 		&i.TenantID,
 		&i.RunID,
@@ -338,7 +484,16 @@ type UpdateRunStatusIfExpectedParams struct {
 	ExpectedStatus string
 }
 
-func (q *Queries) UpdateRunStatusIfExpected(ctx context.Context, arg UpdateRunStatusIfExpectedParams) (Run, error) {
+type UpdateRunStatusIfExpectedRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) UpdateRunStatusIfExpected(ctx context.Context, arg UpdateRunStatusIfExpectedParams) (UpdateRunStatusIfExpectedRow, error) {
 	row := q.db.QueryRowContext(ctx, updateRunStatusIfExpected,
 		arg.Status,
 		arg.UpdatedAtUs,
@@ -346,7 +501,7 @@ func (q *Queries) UpdateRunStatusIfExpected(ctx context.Context, arg UpdateRunSt
 		arg.RunID,
 		arg.ExpectedStatus,
 	)
-	var i Run
+	var i UpdateRunStatusIfExpectedRow
 	err := row.Scan(
 		&i.TenantID,
 		&i.RunID,

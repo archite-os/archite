@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadUsesEnvAndDefaults(t *testing.T) {
@@ -251,6 +252,141 @@ func TestLoadDataDirAndCoreDBPath(t *testing.T) {
 		wantDir := filepath.Join(xdg, "archite")
 		if cfg.DataDir != wantDir {
 			t.Fatalf("DataDir = %q, want %q (falls through to XDG)", cfg.DataDir, wantDir)
+		}
+	})
+}
+
+func TestLoadOutboxDefaultsAndEnvOverrides(t *testing.T) {
+	t.Run("defaults", func(t *testing.T) {
+		for _, k := range []string{
+			"ARCHITE_OUTBOX_POLL_INTERVAL",
+			"ARCHITE_OUTBOX_MAX_PENDING",
+			"ARCHITE_OUTBOX_DISPATCHED_RETENTION",
+			"ARCHITE_REPLAY_RETENTION",
+			"ARCHITE_PURGE_INTERVAL",
+			"ARCHITE_EVENTBUS_BUFFER_SIZE",
+		} {
+			t.Setenv(k, "")
+		}
+
+		cfg := Load("dev")
+		if cfg.Outbox.PollInterval != DefaultOutboxPollInterval {
+			t.Fatalf("PollInterval = %v, want %v", cfg.Outbox.PollInterval, DefaultOutboxPollInterval)
+		}
+		if cfg.Outbox.PurgeInterval != DefaultOutboxPurgeInterval {
+			t.Fatalf("PurgeInterval = %v, want %v", cfg.Outbox.PurgeInterval, DefaultOutboxPurgeInterval)
+		}
+		if cfg.Outbox.OutboxDispatchedRetention != DefaultOutboxDispatchedRetention {
+			t.Fatalf("OutboxDispatchedRetention = %v, want %v", cfg.Outbox.OutboxDispatchedRetention, DefaultOutboxDispatchedRetention)
+		}
+		if cfg.Outbox.ReplayRetention != DefaultReplayRetention {
+			t.Fatalf("ReplayRetention = %v, want %v", cfg.Outbox.ReplayRetention, DefaultReplayRetention)
+		}
+		if cfg.Outbox.MaxPending != DefaultOutboxMaxPending {
+			t.Fatalf("MaxPending = %d, want %d", cfg.Outbox.MaxPending, DefaultOutboxMaxPending)
+		}
+		if cfg.Outbox.BatchSize != DefaultOutboxBatchSize {
+			t.Fatalf("BatchSize = %d, want %d", cfg.Outbox.BatchSize, DefaultOutboxBatchSize)
+		}
+		if cfg.Outbox.RetryBase != DefaultOutboxRetryBase {
+			t.Fatalf("RetryBase = %v, want %v", cfg.Outbox.RetryBase, DefaultOutboxRetryBase)
+		}
+		if cfg.Outbox.RetryMax != DefaultOutboxRetryMax {
+			t.Fatalf("RetryMax = %v, want %v", cfg.Outbox.RetryMax, DefaultOutboxRetryMax)
+		}
+		if cfg.Outbox.EventBusBufferSize != DefaultEventBusBufferSize {
+			t.Fatalf("EventBusBufferSize = %d, want %d", cfg.Outbox.EventBusBufferSize, DefaultEventBusBufferSize)
+		}
+	})
+
+	t.Run("valid_env_overrides", func(t *testing.T) {
+		t.Setenv("ARCHITE_OUTBOX_POLL_INTERVAL", " 50ms ")
+		t.Setenv("ARCHITE_OUTBOX_MAX_PENDING", " 250 ")
+		t.Setenv("ARCHITE_OUTBOX_DISPATCHED_RETENTION", " 2m ")
+		t.Setenv("ARCHITE_REPLAY_RETENTION", " 10m ")
+		t.Setenv("ARCHITE_PURGE_INTERVAL", " 30s ")
+		t.Setenv("ARCHITE_EVENTBUS_BUFFER_SIZE", " 128 ")
+
+		cfg := Load("dev")
+		if cfg.Outbox.PollInterval != 50*time.Millisecond {
+			t.Fatalf("PollInterval = %v, want 50ms", cfg.Outbox.PollInterval)
+		}
+		if cfg.Outbox.MaxPending != 250 {
+			t.Fatalf("MaxPending = %d, want 250", cfg.Outbox.MaxPending)
+		}
+		if cfg.Outbox.OutboxDispatchedRetention != 2*time.Minute {
+			t.Fatalf("OutboxDispatchedRetention = %v, want 2m", cfg.Outbox.OutboxDispatchedRetention)
+		}
+		if cfg.Outbox.ReplayRetention != 10*time.Minute {
+			t.Fatalf("ReplayRetention = %v, want 10m", cfg.Outbox.ReplayRetention)
+		}
+		if cfg.Outbox.PurgeInterval != 30*time.Second {
+			t.Fatalf("PurgeInterval = %v, want 30s", cfg.Outbox.PurgeInterval)
+		}
+		if cfg.Outbox.EventBusBufferSize != 128 {
+			t.Fatalf("EventBusBufferSize = %d, want 128", cfg.Outbox.EventBusBufferSize)
+		}
+	})
+
+	t.Run("invalid_env_falls_back_to_defaults", func(t *testing.T) {
+		t.Setenv("ARCHITE_OUTBOX_POLL_INTERVAL", "bogus")
+		t.Setenv("ARCHITE_OUTBOX_MAX_PENDING", "NaN")
+		t.Setenv("ARCHITE_OUTBOX_DISPATCHED_RETENTION", "bad")
+		t.Setenv("ARCHITE_REPLAY_RETENTION", "nope")
+		t.Setenv("ARCHITE_PURGE_INTERVAL", "invalid")
+		t.Setenv("ARCHITE_EVENTBUS_BUFFER_SIZE", "badint")
+
+		cfg := Load("dev")
+		if cfg.Outbox.PollInterval != DefaultOutboxPollInterval {
+			t.Fatalf("PollInterval = %v, want default %v", cfg.Outbox.PollInterval, DefaultOutboxPollInterval)
+		}
+		if cfg.Outbox.MaxPending != DefaultOutboxMaxPending {
+			t.Fatalf("MaxPending = %d, want default %d", cfg.Outbox.MaxPending, DefaultOutboxMaxPending)
+		}
+		if cfg.Outbox.OutboxDispatchedRetention != DefaultOutboxDispatchedRetention {
+			t.Fatalf("OutboxDispatchedRetention = %v, want default %v", cfg.Outbox.OutboxDispatchedRetention, DefaultOutboxDispatchedRetention)
+		}
+		if cfg.Outbox.ReplayRetention != DefaultReplayRetention {
+			t.Fatalf("ReplayRetention = %v, want default %v", cfg.Outbox.ReplayRetention, DefaultReplayRetention)
+		}
+		if cfg.Outbox.PurgeInterval != DefaultOutboxPurgeInterval {
+			t.Fatalf("PurgeInterval = %v, want default %v", cfg.Outbox.PurgeInterval, DefaultOutboxPurgeInterval)
+		}
+		if cfg.Outbox.EventBusBufferSize != DefaultEventBusBufferSize {
+			t.Fatalf("EventBusBufferSize = %d, want default %d", cfg.Outbox.EventBusBufferSize, DefaultEventBusBufferSize)
+		}
+	})
+
+	t.Run("raw_non_positive_env_preserved", func(t *testing.T) {
+		// Load is a parser, not a validator: non-positive numeric values and
+		// ReplayRetention below ports.MinReplayRetention must be preserved
+		// verbatim. Fail-closed validation lives in run.go's validateOutboxConfig
+		// (see TestRunWithOptions_RejectsInvalidOutboxConfig).
+		t.Setenv("ARCHITE_OUTBOX_POLL_INTERVAL", "-50ms")
+		t.Setenv("ARCHITE_OUTBOX_MAX_PENDING", "0")
+		t.Setenv("ARCHITE_OUTBOX_DISPATCHED_RETENTION", "-1s")
+		t.Setenv("ARCHITE_REPLAY_RETENTION", "1s")
+		t.Setenv("ARCHITE_PURGE_INTERVAL", "0s")
+		t.Setenv("ARCHITE_EVENTBUS_BUFFER_SIZE", "-1")
+
+		cfg := Load("dev")
+		if cfg.Outbox.PollInterval != -50*time.Millisecond {
+			t.Fatalf("PollInterval = %v, want -50ms (Load must preserve raw)", cfg.Outbox.PollInterval)
+		}
+		if cfg.Outbox.MaxPending != 0 {
+			t.Fatalf("MaxPending = %d, want 0", cfg.Outbox.MaxPending)
+		}
+		if cfg.Outbox.OutboxDispatchedRetention != -1*time.Second {
+			t.Fatalf("OutboxDispatchedRetention = %v, want -1s", cfg.Outbox.OutboxDispatchedRetention)
+		}
+		if cfg.Outbox.ReplayRetention != 1*time.Second {
+			t.Fatalf("ReplayRetention = %v, want 1s (below MinReplayRetention, preserved)", cfg.Outbox.ReplayRetention)
+		}
+		if cfg.Outbox.PurgeInterval != 0 {
+			t.Fatalf("PurgeInterval = %v, want 0s", cfg.Outbox.PurgeInterval)
+		}
+		if cfg.Outbox.EventBusBufferSize != -1 {
+			t.Fatalf("EventBusBufferSize = %d, want -1", cfg.Outbox.EventBusBufferSize)
 		}
 	})
 }

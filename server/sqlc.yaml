@@ -38,3 +38,33 @@ sql:
               import: "github.com/archite-os/archite/server/internal/domain/identity"
               package: "identity"
               type: "BinaryUUID"
+          - column: "outbox_events.event_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "outbox_events.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "outbox_events.run_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "run_events_replay.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "run_events_replay.run_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "run_events_replay.event_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"

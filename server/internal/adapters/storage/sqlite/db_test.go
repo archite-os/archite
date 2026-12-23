@@ -441,3 +441,200 @@ func TestConcurrentWritersAndReadersNoBusy(t *testing.T) {
 		t.Fatalf("distinct (worker, seq) = %d, want %d (duplicate or lost writes)", distinct, want)
 	}
 }
+
+func TestHasHotWritesAndBackgroundWriteTx(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	var nilDB *DB
+	if nilDB.HasHotWrites() {
+		t.Fatal("nil DB HasHotWrites() = true, want false")
+	}
+	if db.HasHotWrites() {
+		t.Fatal("idle DB HasHotWrites() = true, want false")
+	}
+
+	closedDB := openTestDB(t)
+	if err := closedDB.Close(); err != nil {
+		t.Fatalf("close DB: %v", err)
+	}
+	if closedDB.HasHotWrites() {
+		t.Fatal("closed DB HasHotWrites() = true, want false")
+	}
+	if err := closedDB.WithBackgroundWriteTx(ctx, func(_ context.Context, _ *sql.Tx) error {
+		return nil
+	}); !errors.Is(err, ErrDatabaseClosed) {
+		t.Fatalf("closed DB WithBackgroundWriteTx err = %v, want ErrDatabaseClosed", err)
+	}
+
+	if err := func() (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("nilDB.WithBackgroundWriteTx panicked: %v", r)
+			}
+		}()
+		return nilDB.WithBackgroundWriteTx(ctx, func(_ context.Context, _ *sql.Tx) error {
+			return nil
+		})
+	}(); err == nil {
+		t.Fatal("nilDB.WithBackgroundWriteTx unexpectedly succeeded")
+	}
+
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "CREATE TABLE bg_items (id INTEGER PRIMARY KEY)")
+		return err
+	}); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	// Nil callback on valid DB must fail closed.
+	if err := db.WithBackgroundWriteTx(ctx, nil); err == nil {
+		t.Fatal("WithBackgroundWriteTx(nil) unexpectedly succeeded")
+	}
+
+	// While Tier 0 holds writeMu, HasHotWrites() is true and Tier 1 yields
+	// boundedly (~2ms) before waiting on writeMu rather than starving.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	hotDone := make(chan error, 1)
+	go func() {
+		hotDone <- db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			close(entered)
+			<-release
+			_, err := tx.ExecContext(ctx, "INSERT INTO bg_items (id) VALUES (1)")
+			return err
+		})
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Tier 0 WithWriteTx did not enter")
+	}
+
+	if !db.HasHotWrites() {
+		close(release)
+		select {
+		case err := <-hotDone:
+			if err != nil {
+				t.Errorf("Tier 0 WithWriteTx: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("Tier 0 WithWriteTx did not finish after release")
+		}
+		t.Fatal("HasHotWrites() = false while Tier 0 WithWriteTx active")
+	}
+
+	// Canceled ctx must abort WithBackgroundWriteTx before the callback runs.
+	var bgCancelCallbackRan atomic.Bool
+	cancelCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	err := db.WithBackgroundWriteTx(cancelCtx, func(_ context.Context, _ *sql.Tx) error {
+		bgCancelCallbackRan.Store(true)
+		return nil
+	})
+	if bgCancelCallbackRan.Load() {
+		close(release)
+		select {
+		case hotErr := <-hotDone:
+			if hotErr != nil {
+				t.Errorf("Tier 0 WithWriteTx: %v", hotErr)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("Tier 0 WithWriteTx did not finish after release")
+		}
+		t.Fatal("callback executed despite canceled context")
+	}
+	if !errors.Is(err, context.Canceled) {
+		close(release)
+		select {
+		case hotErr := <-hotDone:
+			if hotErr != nil {
+				t.Errorf("Tier 0 WithWriteTx: %v", hotErr)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("Tier 0 WithWriteTx did not finish after release")
+		}
+		t.Fatalf("WithBackgroundWriteTx canceled err = %v, want context.Canceled", err)
+	}
+
+	bgStarted := make(chan struct{})
+	bgDone := make(chan error, 1)
+	go func() {
+		close(bgStarted)
+		bgDone <- db.WithBackgroundWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "INSERT INTO bg_items (id) VALUES (2)")
+			return err
+		})
+	}()
+
+	<-bgStarted
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+
+	select {
+	case err := <-hotDone:
+		if err != nil {
+			t.Fatalf("Tier 0 WithWriteTx: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Tier 0 WithWriteTx did not finish within 2s after release")
+	}
+
+	select {
+	case err := <-bgDone:
+		if err != nil {
+			t.Fatalf("Tier 1 WithBackgroundWriteTx: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Tier 1 WithBackgroundWriteTx did not finish within 2s after Tier 0 release")
+	}
+
+	if db.HasHotWrites() {
+		t.Fatal("HasHotWrites() = true after Tier 0 completed")
+	}
+
+	// Rollback on error in WithBackgroundWriteTx.
+	sentinel := errors.New("abort bg tx")
+	if err := db.WithBackgroundWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO bg_items (id) VALUES (3)"); err != nil {
+			return err
+		}
+		return sentinel
+	}); !errors.Is(err, sentinel) {
+		t.Fatalf("WithBackgroundWriteTx error = %v, want %v", err, sentinel)
+	}
+
+	var count int
+	if err := db.Reader().QueryRowContext(ctx, "SELECT COUNT(*) FROM bg_items").Scan(&count); err != nil {
+		t.Fatalf("count bg_items: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("bg_items count = %d, want 2", count)
+	}
+
+	// Verify both rows persisted in serialized order (Tier 0 id=1 before Tier 1 id=2).
+	rows, err := db.Reader().QueryContext(ctx, "SELECT id FROM bg_items ORDER BY id")
+	if err != nil {
+		t.Fatalf("query ids: %v", err)
+	}
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			t.Fatalf("scan id: %v", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		t.Fatalf("rows iteration: %v", err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatalf("rows.Close(): %v", err)
+	}
+	if len(ids) != 2 || ids[0] != 1 || ids[1] != 2 {
+		t.Fatalf("bg_items ids = %v, want [1, 2]", ids)
+	}
+}
