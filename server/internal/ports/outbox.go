@@ -129,6 +129,7 @@ type OutboxStore interface {
 type OutboxPurgeStore interface {
 	PurgeExpiredReplayBatch(ctx context.Context, nowUs int64, limit int) (int64, error)
 	PurgeDispatchedOutboxBatch(ctx context.Context, cutoffUs int64, limit int) (int64, error)
+	PurgeExpiredIdempotencyBatch(ctx context.Context, nowUs int64, limit int) (int64, error)
 	HasHotWrites() bool
 }
 

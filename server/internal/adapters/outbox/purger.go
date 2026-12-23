@@ -29,9 +29,10 @@ type PurgerConfig struct {
 }
 
 type PurgeStats struct {
-	ReplayDeleted int64
-	OutboxDeleted int64
-	Batches       int
+	ReplayDeleted      int64
+	OutboxDeleted      int64
+	IdempotencyDeleted int64
+	Batches            int
 }
 
 type Purger struct {
@@ -137,11 +138,19 @@ func (p *Purger) PurgeOnce(ctx context.Context) (PurgeStats, error) {
 			return stats, err
 		}
 
+		idempotencyDeleted, err := p.store.PurgeExpiredIdempotencyBatch(ctx, nowUs, p.cfg.BatchSize)
+		if err != nil {
+			return stats, err
+		}
+
 		stats.ReplayDeleted += replayDeleted
 		stats.OutboxDeleted += outboxDeleted
+		stats.IdempotencyDeleted += idempotencyDeleted
 		stats.Batches++
 
-		if replayDeleted < int64(p.cfg.BatchSize) && outboxDeleted < int64(p.cfg.BatchSize) {
+		if replayDeleted < int64(p.cfg.BatchSize) &&
+			outboxDeleted < int64(p.cfg.BatchSize) &&
+			idempotencyDeleted < int64(p.cfg.BatchSize) {
 			break
 		}
 	}

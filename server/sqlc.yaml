@@ -68,3 +68,13 @@ sql:
               import: "github.com/archite-os/archite/server/internal/domain/identity"
               package: "identity"
               type: "BinaryUUID"
+          - column: "rpc_idempotency_keys.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "rpc_idempotency_keys.operator_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "OperatorID"

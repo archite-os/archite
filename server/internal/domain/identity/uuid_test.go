@@ -340,6 +340,54 @@ func TestFrozenUUIDv5Derivation(t *testing.T) {
 	}
 }
 
+func TestNewUUIDv5(t *testing.T) {
+	t.Parallel()
+
+	if got := identity.NewUUIDv5(identity.ArchiteNamespaceUUID, "tenant:platform"); got != identity.PlatformTenantUUID.BinaryUUID() {
+		t.Fatalf("NewUUIDv5(platform) = %s, want %s", got, identity.PlatformTenantUUID)
+	}
+	if got := identity.NewUUIDv5(identity.ArchiteNamespaceUUID, "tenant:solo-local"); got != identity.SoloLocalTenantUUID.BinaryUUID() {
+		t.Fatalf("NewUUIDv5(solo-local) = %s, want %s", got, identity.SoloLocalTenantUUID)
+	}
+
+	// RFC 9562 DNS namespace vector: SHA-1(DNS + "www.example.com") -> 2ed6657d-e927-568b-95e1-2665a8aea6a2.
+	dnsNS := identity.BinaryUUID{
+		0x6b, 0xa7, 0xb8, 0x10,
+		0x9d, 0xad, 0x11, 0xd1,
+		0x80, 0xb4, 0x00, 0xc0,
+		0x4f, 0xd4, 0x30, 0xc8,
+	}
+	gotDNS := identity.NewUUIDv5(dnsNS, "www.example.com")
+	if gotDNS.String() != "2ed6657d-e927-568b-95e1-2665a8aea6a2" {
+		t.Fatalf("NewUUIDv5(DNS, www.example.com) = %s, want 2ed6657d-e927-568b-95e1-2665a8aea6a2", gotDNS)
+	}
+	if err := gotDNS.Validate(); err != nil {
+		t.Fatalf("NewUUIDv5 Validate(): %v", err)
+	}
+	if gotDNS.Version() != 5 {
+		t.Fatalf("Version() = %d, want 5", gotDNS.Version())
+	}
+
+	a := identity.NewUUIDv5(identity.ArchiteNamespaceUUID, "solo-operator:1000")
+	b := identity.NewUUIDv5(identity.ArchiteNamespaceUUID, "solo-operator:1000")
+	c := identity.NewUUIDv5(identity.ArchiteNamespaceUUID, "solo-operator:1001")
+	if a != b {
+		t.Fatalf("NewUUIDv5 not deterministic: %s != %s", a, b)
+	}
+	if a == c {
+		t.Fatalf("NewUUIDv5 collision on distinct names: %s", a)
+	}
+	// Different namespaces must produce different UUIDs for the same name.
+	customNS := identity.BinaryUUID{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+		0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+	}
+	e := identity.NewUUIDv5(customNS, "solo-operator:1000")
+	if a == e {
+		t.Fatalf("NewUUIDv5 collision across distinct namespaces: %s (ns ignored?)", a)
+	}
+}
+
 func TestNewUUIDv7(t *testing.T) {
 	t.Parallel()
 

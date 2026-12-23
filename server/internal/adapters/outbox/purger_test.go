@@ -15,19 +15,24 @@ import (
 )
 
 type stubPurgeStore struct {
-	mu                sync.Mutex
-	hotWrites         atomic.Bool
-	hotChecks         atomic.Int64
-	replayCalls       int
-	outboxCalls       int
-	replayRemain      int64
-	outboxRemain      int64
-	lastReplayLimit   int
-	lastOutboxLimit   int
-	lastOutboxCutoff  int64
-	onPurgeReplayHook func(call int)
-	replayErr         error
-	outboxErr         error
+	mu                   sync.Mutex
+	hotWrites            atomic.Bool
+	hotChecks            atomic.Int64
+	replayCalls          int
+	outboxCalls          int
+	idempotencyCalls     int
+	replayRemain         int64
+	outboxRemain         int64
+	idempotencyRemain    int64
+	lastReplayLimit      int
+	lastOutboxLimit      int
+	lastOutboxCutoff     int64
+	lastIdempotencyLimit int
+	lastIdempotencyNowUs int64
+	onPurgeReplayHook    func(call int)
+	replayErr            error
+	outboxErr            error
+	idempotencyErr       error
 }
 
 func (s *stubPurgeStore) PurgeExpiredReplayBatch(_ context.Context, _ int64, limit int) (int64, error) {
@@ -57,6 +62,20 @@ func (s *stubPurgeStore) PurgeDispatchedOutboxBatch(_ context.Context, cutoffUs 
 	}
 	n := min(s.outboxRemain, int64(limit))
 	s.outboxRemain -= n
+	return n, nil
+}
+
+func (s *stubPurgeStore) PurgeExpiredIdempotencyBatch(_ context.Context, nowUs int64, limit int) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.idempotencyCalls++
+	s.lastIdempotencyLimit = limit
+	s.lastIdempotencyNowUs = nowUs
+	if s.idempotencyErr != nil {
+		return 0, s.idempotencyErr
+	}
+	n := min(s.idempotencyRemain, int64(limit))
+	s.idempotencyRemain -= n
 	return n, nil
 }
 
@@ -426,6 +445,176 @@ func TestInvariant_ST03_ReplaySurvivesOutboxPurge(t *testing.T) {
 		ccancel()
 		if err := purger.Run(cctx); err != nil {
 			t.Fatalf("Run(canceled ctx) err = %v, want nil", err)
+		}
+	})
+
+	t.Run("idempotency_batch_purge_and_error_propagation", func(t *testing.T) {
+		now := time.Unix(1_700_000_000, 0).UTC()
+		stub := &stubPurgeStore{
+			idempotencyRemain: 5,
+		}
+		purger := outbox.NewPurger(stub, outbox.PurgerConfig{
+			BatchSize:         2,
+			MaxBatchesPerTick: 10,
+			Now:               func() time.Time { return now },
+		}, discardLogger())
+
+		stats, err := purger.PurgeOnce(context.Background())
+		if err != nil {
+			t.Fatalf("PurgeOnce: %v", err)
+		}
+		if stats.IdempotencyDeleted != 5 || stats.Batches != 3 {
+			t.Fatalf("stats = %+v, want IdempotencyDeleted=5 Batches=3", stats)
+		}
+
+		sentinel := errors.New("idempotency store boom")
+		stubErr := &stubPurgeStore{
+			idempotencyRemain: 5,
+			idempotencyErr:    sentinel,
+		}
+		purgerErr := outbox.NewPurger(stubErr, outbox.PurgerConfig{
+			BatchSize:         2,
+			MaxBatchesPerTick: 10,
+			Now:               func() time.Time { return now },
+		}, discardLogger())
+		errStats, err := purgerErr.PurgeOnce(context.Background())
+		if !errors.Is(err, sentinel) {
+			t.Fatalf("PurgeOnce err = %v, want %v", err, sentinel)
+		}
+		if errStats.IdempotencyDeleted != 0 {
+			t.Fatalf("errStats.IdempotencyDeleted = %d, want 0 (first batch failed)", errStats.IdempotencyDeleted)
+		}
+		if errStats.Batches != 0 {
+			t.Fatalf("errStats.Batches = %d, want 0 (failed batch does not count)", errStats.Batches)
+		}
+	})
+
+	t.Run("idempotency_batch_cap_respected", func(t *testing.T) {
+		now := time.Unix(1_700_000_000, 0).UTC()
+		stub := &stubPurgeStore{
+			idempotencyRemain: 5,
+		}
+		purger := outbox.NewPurger(stub, outbox.PurgerConfig{
+			BatchSize:         2,
+			MaxBatchesPerTick: 1,
+			Now:               func() time.Time { return now },
+		}, discardLogger())
+
+		stats, err := purger.PurgeOnce(context.Background())
+		if err != nil {
+			t.Fatalf("PurgeOnce: %v", err)
+		}
+		if stats.IdempotencyDeleted != 2 || stats.Batches != 1 {
+			t.Fatalf("stats = %+v, want IdempotencyDeleted=2 Batches=1 (cap)", stats)
+		}
+		stub.mu.Lock()
+		remaining := stub.idempotencyRemain
+		stub.mu.Unlock()
+		if remaining != 3 {
+			t.Fatalf("stub.idempotencyRemain after capped tick = %d, want 3", remaining)
+		}
+	})
+
+	t.Run("idempotency_24h_ttl_purge_zero_tombstones_sqlite", func(t *testing.T) {
+		dbPath := filepath.Join(t.TempDir(), "data", "core.db")
+		db, store := openMigratedStore(t, dbPath)
+		defer func() {
+			if err := db.Close(); err != nil {
+				t.Errorf("db.Close(): %v", err)
+			}
+		}()
+
+		ctx := context.Background()
+		t0 := time.Unix(1_700_000_000, 0).UTC()
+		opID, err := identity.DeriveSoloOperatorID("1000")
+		if err != nil {
+			t.Fatalf("DeriveSoloOperatorID: %v", err)
+		}
+
+		key1 := ports.IdempotencyKey{
+			TenantID:       identity.SoloLocalTenantUUID,
+			OperatorID:     opID,
+			RPCMethod:      "/archite.v1.ArchiteuthisService/StartRun",
+			IdempotencyKey: "k-expire",
+		}
+		key2 := ports.IdempotencyKey{
+			TenantID:       identity.SoloLocalTenantUUID,
+			OperatorID:     opID,
+			RPCMethod:      "/archite.v1.ArchiteuthisService/StartRun",
+			IdempotencyKey: "k-keep",
+		}
+		digest := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+		if _, err := store.ExecuteIdempotent(ctx, ports.IdempotentTxParams{
+			Key:              key1,
+			RequestJCSSHA256: digest,
+			NowUs:            t0.UnixMicro(),
+			TTL:              ports.IdempotencyTTL,
+		}, func(context.Context) ([]byte, func(), error) {
+			return []byte("resp-1"), nil, nil
+		}); err != nil {
+			t.Fatalf("ExecuteIdempotent key1: %v", err)
+		}
+		if _, err := store.ExecuteIdempotent(ctx, ports.IdempotentTxParams{
+			Key:              key2,
+			RequestJCSSHA256: digest,
+			NowUs:            t0.Add(2 * time.Hour).UnixMicro(),
+			TTL:              ports.IdempotencyTTL,
+		}, func(context.Context) ([]byte, func(), error) {
+			return []byte("resp-2"), nil, nil
+		}); err != nil {
+			t.Fatalf("ExecuteIdempotent key2: %v", err)
+		}
+
+		now := t0.Add(23*time.Hour + 59*time.Minute)
+		purger := outbox.NewPurger(store, outbox.PurgerConfig{
+			BatchSize: 10,
+			Now:       func() time.Time { return now },
+		}, discardLogger())
+
+		statsBefore, err := purger.PurgeOnce(ctx)
+		if err != nil {
+			t.Fatalf("PurgeOnce before TTL: %v", err)
+		}
+		if statsBefore.IdempotencyDeleted != 0 {
+			t.Fatalf("IdempotencyDeleted before TTL = %d, want 0", statsBefore.IdempotencyDeleted)
+		}
+
+		// Exact boundary: retain_until_us < now_us is strict, so t0+24h exacto must NOT purge.
+		now = t0.Add(24 * time.Hour)
+		statsExact, err := purger.PurgeOnce(ctx)
+		if err != nil {
+			t.Fatalf("PurgeOnce at exact TTL boundary: %v", err)
+		}
+		if statsExact.IdempotencyDeleted != 0 {
+			t.Fatalf("IdempotencyDeleted at exact t0+24h = %d, want 0 (strict <)", statsExact.IdempotencyDeleted)
+		}
+
+		// Past 24h for key1, still < 26h for key2.
+		now = t0.Add(24*time.Hour + time.Second)
+		statsAfter, err := purger.PurgeOnce(ctx)
+		if err != nil {
+			t.Fatalf("PurgeOnce after TTL: %v", err)
+		}
+		if statsAfter.IdempotencyDeleted != 1 {
+			t.Fatalf("IdempotencyDeleted after TTL = %d, want 1", statsAfter.IdempotencyDeleted)
+		}
+
+		var totalRows int
+		if err := db.Reader().QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM rpc_idempotency_keys WHERE idempotency_key IN ('k-expire', 'k-keep')`,
+		).Scan(&totalRows); err != nil {
+			t.Fatalf("count rpc_idempotency_keys: %v", err)
+		}
+		if totalRows != 1 {
+			t.Fatalf("remaining test keys in rpc_idempotency_keys = %d, want 1 (zero tombstones for k-expire)", totalRows)
+		}
+		if _, err := store.GetIdempotencyKey(ctx, key1); !errors.Is(err, ports.ErrNotFound) {
+			t.Fatalf("GetIdempotencyKey(key1) err = %v, want ErrNotFound", err)
+		}
+		if rec2, err := store.GetIdempotencyKey(ctx, key2); err != nil || string(rec2.ResponseBytes) != "resp-2" {
+			t.Fatalf("GetIdempotencyKey(key2) = (%+v, %v), want resp-2", rec2, err)
 		}
 	})
 }

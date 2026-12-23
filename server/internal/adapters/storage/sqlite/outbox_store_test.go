@@ -628,73 +628,122 @@ func TestOutboxAdmissionBackpressure(t *testing.T) {
 		}
 	})
 
+	seedPendingOutbox := func(t *testing.T, ctx context.Context, db *sqlite.DB, runID identity.BinaryUUID, count int64) {
+		t.Helper()
+		if err := db.WithWriteTx(ctx, func(txCtx context.Context, tx *sql.Tx) error {
+			q := sqlcgen.New(tx)
+			for seq := int64(1); seq <= count; seq++ {
+				eid := identity.NewUUIDv5(identity.ArchiteNamespaceUUID, fmt.Sprintf("seed-outbox-%s-%d", runID, seq))
+				if err := q.InsertOutboxEvent(txCtx, sqlcgen.InsertOutboxEventParams{
+					EventID:         eid,
+					TenantID:        identity.SoloLocalTenantUUID,
+					RunID:           runID,
+					RunSeq:          seq,
+					EventType:       "ev.seed",
+					PayloadBytes:    []byte{},
+					Status:          string(ports.OutboxStatusPending),
+					Attempts:        0,
+					NextAttemptAtUs: 1_000,
+					LastError:       "",
+					OccurredAtUs:    1_000,
+					CreatedAtUs:     1_000,
+					DispatchedAtUs:  0,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("seed %d pending outbox rows: %v", count, err)
+		}
+	}
+
 	t.Run("default_max_pending_non_positive_clamps_to_default", func(t *testing.T) {
 		for _, val := range []int64{0, -1, -100} {
 			t.Run(fmt.Sprintf("val=%d", val), func(t *testing.T) {
-				_, store := openOutboxTestStore(t, sqlite.WithDefaultMaxOutboxPending(val))
+				db, store := openOutboxTestStore(t, sqlite.WithDefaultMaxOutboxPending(val))
 				ctx := context.Background()
 
+				preseedCount := sqlite.DefaultMaxOutboxPending - 1
 				runID := mustUUIDv7(t, 760)
 				if _, err := store.CreateRun(ctx, ports.CreateRunParams{
 					TenantID:    identity.SoloLocalTenantUUID,
 					RunID:       runID,
+					NextRunSeq:  preseedCount + 1,
 					CreatedAtUs: 1_000,
 				}); err != nil {
 					t.Fatalf("CreateRun: %v", err)
 				}
+				seedPendingOutbox(t, ctx, db, runID, preseedCount)
 
-				// Contract: WithDefaultMaxOutboxPending(<= 0) clamps to
-				// DefaultMaxOutboxPending (fail-safe). Emits must trigger
-				// ErrOutboxBackpressure once the ceiling is hit — never
-				// silently unlimited.
-				var backpressureErr error
-				for i := int64(0); i < sqlite.DefaultMaxOutboxPending+5; i++ {
-					_, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
-						TenantID:     identity.SoloLocalTenantUUID,
-						RunID:        runID,
-						EventType:    fmt.Sprintf("ev.%d", i),
-						OccurredAtUs: 10_000 + i,
-					})
-					if errors.Is(err, ports.ErrOutboxBackpressure) {
-						backpressureErr = err
-						break
-					}
-					if err != nil {
-						t.Fatalf("AtomicEmit %d unexpected error: %v", i, err)
-					}
+				// WithDefaultMaxOutboxPending(<= 0) clamps to DefaultMaxOutboxPending:
+				// Nth emit succeeds, (N+1)th triggers ErrOutboxBackpressure.
+				if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+					TenantID:     identity.SoloLocalTenantUUID,
+					RunID:        runID,
+					EventType:    "ev.at_ceiling",
+					OccurredAtUs: 10_000,
+				}); err != nil {
+					t.Fatalf("AtomicEmit at DefaultMaxOutboxPending unexpected error: %v", err)
 				}
-				if backpressureErr == nil {
-					t.Fatalf("WithDefaultMaxOutboxPending(%d): backpressure never triggered within %d emits (fail-safe clamp broken?)",
-						val, sqlite.DefaultMaxOutboxPending+5)
+
+				if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+					TenantID:     identity.SoloLocalTenantUUID,
+					RunID:        runID,
+					EventType:    "ev.over_ceiling",
+					OccurredAtUs: 10_001,
+				}); !errors.Is(err, ports.ErrOutboxBackpressure) {
+					t.Fatalf("WithDefaultMaxOutboxPending(%d): emit past DefaultMaxOutboxPending err = %v, want ErrOutboxBackpressure", val, err)
+				}
+
+				health, err := store.GetOutboxHealth(ctx, 20_000)
+				if err != nil {
+					t.Fatalf("GetOutboxHealth: %v", err)
+				}
+				if health.PendingCount != sqlite.DefaultMaxOutboxPending {
+					t.Fatalf("PendingCount = %d, want %d", health.PendingCount, sqlite.DefaultMaxOutboxPending)
 				}
 			})
 		}
 	})
 
 	t.Run("explicit_backpressure_disable_opt_in", func(t *testing.T) {
-		_, store := openOutboxTestStore(t, sqlite.WithOutboxBackpressureDisabled())
+		db, store := openOutboxTestStore(t, sqlite.WithOutboxBackpressureDisabled())
 		ctx := context.Background()
 
+		preseedCount := sqlite.DefaultMaxOutboxPending
 		runID := mustUUIDv7(t, 765)
 		if _, err := store.CreateRun(ctx, ports.CreateRunParams{
 			TenantID:    identity.SoloLocalTenantUUID,
 			RunID:       runID,
+			NextRunSeq:  preseedCount + 1,
 			CreatedAtUs: 1_000,
 		}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
+		seedPendingOutbox(t, ctx, db, runID, preseedCount)
 
-		// WithOutboxBackpressureDisabled() must allow arbitrary growth.
-		// Emit DefaultMaxOutboxPending + 50 to prove the clamp does not apply.
-		for i := int64(0); i < sqlite.DefaultMaxOutboxPending+50; i++ {
+		// Emit 50 beyond DefaultMaxOutboxPending to verify opt-in disable allows unbounded growth.
+		for i := int64(0); i < 50; i++ {
 			if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
 				TenantID:     identity.SoloLocalTenantUUID,
 				RunID:        runID,
-				EventType:    fmt.Sprintf("ev.%d", i),
+				EventType:    fmt.Sprintf("ev.%d", preseedCount+i),
 				OccurredAtUs: 10_000 + i,
 			}); err != nil {
-				t.Fatalf("AtomicEmit %d with backpressure disabled: %v", i, err)
+				t.Fatalf("AtomicEmit +%d with backpressure disabled: %v", i, err)
 			}
+		}
+
+		// Verify all 50 emits persisted and PendingCount reflects preseed + 50 growth.
+		health, err := store.GetOutboxHealth(ctx, 20_000)
+		if err != nil {
+			t.Fatalf("GetOutboxHealth: %v", err)
+		}
+		wantPending := sqlite.DefaultMaxOutboxPending + 50
+		if health.PendingCount != wantPending {
+			t.Fatalf("PendingCount = %d, want %d (preseed %d + 50 emits)",
+				health.PendingCount, wantPending, sqlite.DefaultMaxOutboxPending)
 		}
 	})
 }

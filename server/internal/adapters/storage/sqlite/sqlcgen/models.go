@@ -35,6 +35,18 @@ type OutboxEvent struct {
 	DispatchedAtUs  int64
 }
 
+type RpcIdempotencyKey struct {
+	TenantID         identity.TenantID
+	OperatorID       identity.OperatorID
+	RpcMethod        string
+	IdempotencyKey   string
+	Status           string
+	RequestJcsSha256 string
+	ResponseBytes    []byte
+	CreatedAtUs      int64
+	ExpiresAtUs      int64
+}
+
 type Run struct {
 	TenantID          identity.TenantID
 	RunID             identity.BinaryUUID
@@ -43,6 +55,10 @@ type Run struct {
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
 	MinRetainedRunSeq int64
+	ScopeID           string
+	Objective         string
+	EffectiveTier     int64
+	RunState          string
 }
 
 type RunEventsReplay struct {

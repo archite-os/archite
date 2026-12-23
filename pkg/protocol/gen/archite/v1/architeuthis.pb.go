@@ -7,6 +7,7 @@
 package architev1
 
 import (
+	status "google.golang.org/genproto/googleapis/rpc/status"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -20,6 +21,189 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+type RunState int32
+
+const (
+	RunState_RUN_STATE_UNSPECIFIED        RunState = 0
+	RunState_RUN_STATE_QUEUED             RunState = 1
+	RunState_RUN_STATE_PLANNING           RunState = 2
+	RunState_RUN_STATE_AWAITING_HUMAN     RunState = 3
+	RunState_RUN_STATE_RUNNING            RunState = 4
+	RunState_RUN_STATE_VERIFYING          RunState = 5
+	RunState_RUN_STATE_INTEGRATING        RunState = 6
+	RunState_RUN_STATE_FROZEN_EMERGENCY   RunState = 7
+	RunState_RUN_STATE_FROZEN_NEEDS_RETRY RunState = 8
+	RunState_RUN_STATE_COMPLETED          RunState = 9
+	RunState_RUN_STATE_FAILED_TERMINAL    RunState = 10
+	RunState_RUN_STATE_CANCELLED          RunState = 11
+)
+
+// Enum value maps for RunState.
+var (
+	RunState_name = map[int32]string{
+		0:  "RUN_STATE_UNSPECIFIED",
+		1:  "RUN_STATE_QUEUED",
+		2:  "RUN_STATE_PLANNING",
+		3:  "RUN_STATE_AWAITING_HUMAN",
+		4:  "RUN_STATE_RUNNING",
+		5:  "RUN_STATE_VERIFYING",
+		6:  "RUN_STATE_INTEGRATING",
+		7:  "RUN_STATE_FROZEN_EMERGENCY",
+		8:  "RUN_STATE_FROZEN_NEEDS_RETRY",
+		9:  "RUN_STATE_COMPLETED",
+		10: "RUN_STATE_FAILED_TERMINAL",
+		11: "RUN_STATE_CANCELLED",
+	}
+	RunState_value = map[string]int32{
+		"RUN_STATE_UNSPECIFIED":        0,
+		"RUN_STATE_QUEUED":             1,
+		"RUN_STATE_PLANNING":           2,
+		"RUN_STATE_AWAITING_HUMAN":     3,
+		"RUN_STATE_RUNNING":            4,
+		"RUN_STATE_VERIFYING":          5,
+		"RUN_STATE_INTEGRATING":        6,
+		"RUN_STATE_FROZEN_EMERGENCY":   7,
+		"RUN_STATE_FROZEN_NEEDS_RETRY": 8,
+		"RUN_STATE_COMPLETED":          9,
+		"RUN_STATE_FAILED_TERMINAL":    10,
+		"RUN_STATE_CANCELLED":          11,
+	}
+)
+
+func (x RunState) Enum() *RunState {
+	p := new(RunState)
+	*p = x
+	return p
+}
+
+func (x RunState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RunState) Descriptor() protoreflect.EnumDescriptor {
+	return file_archite_v1_architeuthis_proto_enumTypes[0].Descriptor()
+}
+
+func (RunState) Type() protoreflect.EnumType {
+	return &file_archite_v1_architeuthis_proto_enumTypes[0]
+}
+
+func (x RunState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RunState.Descriptor instead.
+func (RunState) EnumDescriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{0}
+}
+
+type ExecutionTier int32
+
+const (
+	ExecutionTier_EXECUTION_TIER_UNSPECIFIED ExecutionTier = 0
+	ExecutionTier_EXECUTION_TIER_STANDARD    ExecutionTier = 1
+)
+
+// Enum value maps for ExecutionTier.
+var (
+	ExecutionTier_name = map[int32]string{
+		0: "EXECUTION_TIER_UNSPECIFIED",
+		1: "EXECUTION_TIER_STANDARD",
+	}
+	ExecutionTier_value = map[string]int32{
+		"EXECUTION_TIER_UNSPECIFIED": 0,
+		"EXECUTION_TIER_STANDARD":    1,
+	}
+)
+
+func (x ExecutionTier) Enum() *ExecutionTier {
+	p := new(ExecutionTier)
+	*p = x
+	return p
+}
+
+func (x ExecutionTier) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ExecutionTier) Descriptor() protoreflect.EnumDescriptor {
+	return file_archite_v1_architeuthis_proto_enumTypes[1].Descriptor()
+}
+
+func (ExecutionTier) Type() protoreflect.EnumType {
+	return &file_archite_v1_architeuthis_proto_enumTypes[1]
+}
+
+func (x ExecutionTier) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ExecutionTier.Descriptor instead.
+func (ExecutionTier) EnumDescriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{1}
+}
+
+type NodeState int32
+
+const (
+	NodeState_NODE_STATE_UNSPECIFIED NodeState = 0
+	NodeState_NODE_STATE_PENDING     NodeState = 1
+	NodeState_NODE_STATE_RUNNING     NodeState = 2
+	NodeState_NODE_STATE_COMPLETED   NodeState = 3
+	NodeState_NODE_STATE_FAILED      NodeState = 4
+	NodeState_NODE_STATE_CANCELLED   NodeState = 5
+	NodeState_NODE_STATE_SKIPPED     NodeState = 6
+)
+
+// Enum value maps for NodeState.
+var (
+	NodeState_name = map[int32]string{
+		0: "NODE_STATE_UNSPECIFIED",
+		1: "NODE_STATE_PENDING",
+		2: "NODE_STATE_RUNNING",
+		3: "NODE_STATE_COMPLETED",
+		4: "NODE_STATE_FAILED",
+		5: "NODE_STATE_CANCELLED",
+		6: "NODE_STATE_SKIPPED",
+	}
+	NodeState_value = map[string]int32{
+		"NODE_STATE_UNSPECIFIED": 0,
+		"NODE_STATE_PENDING":     1,
+		"NODE_STATE_RUNNING":     2,
+		"NODE_STATE_COMPLETED":   3,
+		"NODE_STATE_FAILED":      4,
+		"NODE_STATE_CANCELLED":   5,
+		"NODE_STATE_SKIPPED":     6,
+	}
+)
+
+func (x NodeState) Enum() *NodeState {
+	p := new(NodeState)
+	*p = x
+	return p
+}
+
+func (x NodeState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (NodeState) Descriptor() protoreflect.EnumDescriptor {
+	return file_archite_v1_architeuthis_proto_enumTypes[2].Descriptor()
+}
+
+func (NodeState) Type() protoreflect.EnumType {
+	return &file_archite_v1_architeuthis_proto_enumTypes[2]
+}
+
+func (x NodeState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use NodeState.Descriptor instead.
+func (NodeState) EnumDescriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{2}
+}
 
 type GetServerCapabilitiesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -201,12 +385,1498 @@ func (x *ClientCapabilities) GetLatestReleaseSeq() uint64 {
 	return 0
 }
 
+type StartRunRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	IdempotencyKey string                 `protobuf:"bytes,1,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	ScopeId        string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	Objective      string                 `protobuf:"bytes,3,opt,name=objective,proto3" json:"objective,omitempty"`
+	RequestedTier  ExecutionTier          `protobuf:"varint,4,opt,name=requested_tier,json=requestedTier,proto3,enum=archite.v1.ExecutionTier" json:"requested_tier,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *StartRunRequest) Reset() {
+	*x = StartRunRequest{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartRunRequest) ProtoMessage() {}
+
+func (x *StartRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartRunRequest.ProtoReflect.Descriptor instead.
+func (*StartRunRequest) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *StartRunRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *StartRunRequest) GetScopeId() string {
+	if x != nil {
+		return x.ScopeId
+	}
+	return ""
+}
+
+func (x *StartRunRequest) GetObjective() string {
+	if x != nil {
+		return x.Objective
+	}
+	return ""
+}
+
+func (x *StartRunRequest) GetRequestedTier() ExecutionTier {
+	if x != nil {
+		return x.RequestedTier
+	}
+	return ExecutionTier_EXECUTION_TIER_UNSPECIFIED
+}
+
+type StartRunResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RunId           string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	State           RunState               `protobuf:"varint,2,opt,name=state,proto3,enum=archite.v1.RunState" json:"state,omitempty"`
+	EffectiveTier   ExecutionTier          `protobuf:"varint,3,opt,name=effective_tier,json=effectiveTier,proto3,enum=archite.v1.ExecutionTier" json:"effective_tier,omitempty"`
+	CreatedAtRunSeq int64                  `protobuf:"varint,4,opt,name=created_at_run_seq,json=createdAtRunSeq,proto3" json:"created_at_run_seq,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *StartRunResponse) Reset() {
+	*x = StartRunResponse{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartRunResponse) ProtoMessage() {}
+
+func (x *StartRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartRunResponse.ProtoReflect.Descriptor instead.
+func (*StartRunResponse) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *StartRunResponse) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *StartRunResponse) GetState() RunState {
+	if x != nil {
+		return x.State
+	}
+	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *StartRunResponse) GetEffectiveTier() ExecutionTier {
+	if x != nil {
+		return x.EffectiveTier
+	}
+	return ExecutionTier_EXECUTION_TIER_UNSPECIFIED
+}
+
+func (x *StartRunResponse) GetCreatedAtRunSeq() int64 {
+	if x != nil {
+		return x.CreatedAtRunSeq
+	}
+	return 0
+}
+
+type RunSummary struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RunId           string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	ScopeId         string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	Objective       string                 `protobuf:"bytes,3,opt,name=objective,proto3" json:"objective,omitempty"`
+	State           RunState               `protobuf:"varint,4,opt,name=state,proto3,enum=archite.v1.RunState" json:"state,omitempty"`
+	EffectiveTier   ExecutionTier          `protobuf:"varint,5,opt,name=effective_tier,json=effectiveTier,proto3,enum=archite.v1.ExecutionTier" json:"effective_tier,omitempty"`
+	LatestRunSeq    int64                  `protobuf:"varint,6,opt,name=latest_run_seq,json=latestRunSeq,proto3" json:"latest_run_seq,omitempty"`
+	CreatedAtUnixUs int64                  `protobuf:"varint,7,opt,name=created_at_unix_us,json=createdAtUnixUs,proto3" json:"created_at_unix_us,omitempty"`
+	UpdatedAtUnixUs int64                  `protobuf:"varint,8,opt,name=updated_at_unix_us,json=updatedAtUnixUs,proto3" json:"updated_at_unix_us,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RunSummary) Reset() {
+	*x = RunSummary{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunSummary) ProtoMessage() {}
+
+func (x *RunSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunSummary.ProtoReflect.Descriptor instead.
+func (*RunSummary) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RunSummary) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *RunSummary) GetScopeId() string {
+	if x != nil {
+		return x.ScopeId
+	}
+	return ""
+}
+
+func (x *RunSummary) GetObjective() string {
+	if x != nil {
+		return x.Objective
+	}
+	return ""
+}
+
+func (x *RunSummary) GetState() RunState {
+	if x != nil {
+		return x.State
+	}
+	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *RunSummary) GetEffectiveTier() ExecutionTier {
+	if x != nil {
+		return x.EffectiveTier
+	}
+	return ExecutionTier_EXECUTION_TIER_UNSPECIFIED
+}
+
+func (x *RunSummary) GetLatestRunSeq() int64 {
+	if x != nil {
+		return x.LatestRunSeq
+	}
+	return 0
+}
+
+func (x *RunSummary) GetCreatedAtUnixUs() int64 {
+	if x != nil {
+		return x.CreatedAtUnixUs
+	}
+	return 0
+}
+
+func (x *RunSummary) GetUpdatedAtUnixUs() int64 {
+	if x != nil {
+		return x.UpdatedAtUnixUs
+	}
+	return 0
+}
+
+type GetRunStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunStatusRequest) Reset() {
+	*x = GetRunStatusRequest{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunStatusRequest) ProtoMessage() {}
+
+func (x *GetRunStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetRunStatusRequest) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *GetRunStatusRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+type GetRunStatusResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Summary       *RunSummary            `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
+	Nodes         []*NodeSnapshot        `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunStatusResponse) Reset() {
+	*x = GetRunStatusResponse{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunStatusResponse) ProtoMessage() {}
+
+func (x *GetRunStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetRunStatusResponse) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GetRunStatusResponse) GetSummary() *RunSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+func (x *GetRunStatusResponse) GetNodes() []*NodeSnapshot {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+type ListRunsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TierFilter    *ExecutionTier         `protobuf:"varint,1,opt,name=tier_filter,json=tierFilter,proto3,enum=archite.v1.ExecutionTier,oneof" json:"tier_filter,omitempty"`
+	ScopeId       string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	States        []RunState             `protobuf:"varint,3,rep,packed,name=states,proto3,enum=archite.v1.RunState" json:"states,omitempty"`
+	PageSize      int32                  `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string                 `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRunsRequest) Reset() {
+	*x = ListRunsRequest{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRunsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRunsRequest) ProtoMessage() {}
+
+func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
+func (*ListRunsRequest) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListRunsRequest) GetTierFilter() ExecutionTier {
+	if x != nil && x.TierFilter != nil {
+		return *x.TierFilter
+	}
+	return ExecutionTier_EXECUTION_TIER_UNSPECIFIED
+}
+
+func (x *ListRunsRequest) GetScopeId() string {
+	if x != nil {
+		return x.ScopeId
+	}
+	return ""
+}
+
+func (x *ListRunsRequest) GetStates() []RunState {
+	if x != nil {
+		return x.States
+	}
+	return nil
+}
+
+func (x *ListRunsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListRunsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListRunsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Runs          []*RunSummary          `protobuf:"bytes,1,rep,name=runs,proto3" json:"runs,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRunsResponse) Reset() {
+	*x = ListRunsResponse{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRunsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRunsResponse) ProtoMessage() {}
+
+func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
+func (*ListRunsResponse) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ListRunsResponse) GetRuns() []*RunSummary {
+	if x != nil {
+		return x.Runs
+	}
+	return nil
+}
+
+func (x *ListRunsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type CancelRunRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	IdempotencyKey string                 `protobuf:"bytes,1,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	RunId          string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Reason         string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *CancelRunRequest) Reset() {
+	*x = CancelRunRequest{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelRunRequest) ProtoMessage() {}
+
+func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
+func (*CancelRunRequest) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *CancelRunRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *CancelRunRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *CancelRunRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type CancelRunResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RunId           string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	State           RunState               `protobuf:"varint,2,opt,name=state,proto3,enum=archite.v1.RunState" json:"state,omitempty"`
+	SettledAtRunSeq int64                  `protobuf:"varint,3,opt,name=settled_at_run_seq,json=settledAtRunSeq,proto3" json:"settled_at_run_seq,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CancelRunResponse) Reset() {
+	*x = CancelRunResponse{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelRunResponse) ProtoMessage() {}
+
+func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelRunResponse.ProtoReflect.Descriptor instead.
+func (*CancelRunResponse) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *CancelRunResponse) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *CancelRunResponse) GetState() RunState {
+	if x != nil {
+		return x.State
+	}
+	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *CancelRunResponse) GetSettledAtRunSeq() int64 {
+	if x != nil {
+		return x.SettledAtRunSeq
+	}
+	return 0
+}
+
+type NodeSnapshot struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	NodeId            string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	State             NodeState              `protobuf:"varint,2,opt,name=state,proto3,enum=archite.v1.NodeState" json:"state,omitempty"`
+	LastAppliedRunSeq int64                  `protobuf:"varint,3,opt,name=last_applied_run_seq,json=lastAppliedRunSeq,proto3" json:"last_applied_run_seq,omitempty"`
+	InfraRetries      int32                  `protobuf:"varint,4,opt,name=infra_retries,json=infraRetries,proto3" json:"infra_retries,omitempty"`
+	CreatedAtUnixUs   int64                  `protobuf:"varint,5,opt,name=created_at_unix_us,json=createdAtUnixUs,proto3" json:"created_at_unix_us,omitempty"`
+	UpdatedAtUnixUs   int64                  `protobuf:"varint,6,opt,name=updated_at_unix_us,json=updatedAtUnixUs,proto3" json:"updated_at_unix_us,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *NodeSnapshot) Reset() {
+	*x = NodeSnapshot{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeSnapshot) ProtoMessage() {}
+
+func (x *NodeSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeSnapshot.ProtoReflect.Descriptor instead.
+func (*NodeSnapshot) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *NodeSnapshot) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *NodeSnapshot) GetState() NodeState {
+	if x != nil {
+		return x.State
+	}
+	return NodeState_NODE_STATE_UNSPECIFIED
+}
+
+func (x *NodeSnapshot) GetLastAppliedRunSeq() int64 {
+	if x != nil {
+		return x.LastAppliedRunSeq
+	}
+	return 0
+}
+
+func (x *NodeSnapshot) GetInfraRetries() int32 {
+	if x != nil {
+		return x.InfraRetries
+	}
+	return 0
+}
+
+func (x *NodeSnapshot) GetCreatedAtUnixUs() int64 {
+	if x != nil {
+		return x.CreatedAtUnixUs
+	}
+	return 0
+}
+
+func (x *NodeSnapshot) GetUpdatedAtUnixUs() int64 {
+	if x != nil {
+		return x.UpdatedAtUnixUs
+	}
+	return 0
+}
+
+type SyncRunSnapshotRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncRunSnapshotRequest) Reset() {
+	*x = SyncRunSnapshotRequest{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncRunSnapshotRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncRunSnapshotRequest) ProtoMessage() {}
+
+func (x *SyncRunSnapshotRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncRunSnapshotRequest.ProtoReflect.Descriptor instead.
+func (*SyncRunSnapshotRequest) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SyncRunSnapshotRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *SyncRunSnapshotRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *SyncRunSnapshotRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type SyncRunSnapshotResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BaseRunSeq    int64                  `protobuf:"varint,1,opt,name=base_run_seq,json=baseRunSeq,proto3" json:"base_run_seq,omitempty"`
+	Summary       *RunSummary            `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	Nodes         []*NodeSnapshot        `protobuf:"bytes,3,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,4,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncRunSnapshotResponse) Reset() {
+	*x = SyncRunSnapshotResponse{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncRunSnapshotResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncRunSnapshotResponse) ProtoMessage() {}
+
+func (x *SyncRunSnapshotResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncRunSnapshotResponse.ProtoReflect.Descriptor instead.
+func (*SyncRunSnapshotResponse) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SyncRunSnapshotResponse) GetBaseRunSeq() int64 {
+	if x != nil {
+		return x.BaseRunSeq
+	}
+	return 0
+}
+
+func (x *SyncRunSnapshotResponse) GetSummary() *RunSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+func (x *SyncRunSnapshotResponse) GetNodes() []*NodeSnapshot {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+func (x *SyncRunSnapshotResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type SubscribeRunRequest struct {
+	state                         protoimpl.MessageState `protogen:"open.v1"`
+	RunId                         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	AfterRunSeq                   int64                  `protobuf:"varint,2,opt,name=after_run_seq,json=afterRunSeq,proto3" json:"after_run_seq,omitempty"`
+	InteractiveApprovalSubscriber bool                   `protobuf:"varint,3,opt,name=interactive_approval_subscriber,json=interactiveApprovalSubscriber,proto3" json:"interactive_approval_subscriber,omitempty"`
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
+}
+
+func (x *SubscribeRunRequest) Reset() {
+	*x = SubscribeRunRequest{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubscribeRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubscribeRunRequest) ProtoMessage() {}
+
+func (x *SubscribeRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubscribeRunRequest.ProtoReflect.Descriptor instead.
+func (*SubscribeRunRequest) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SubscribeRunRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *SubscribeRunRequest) GetAfterRunSeq() int64 {
+	if x != nil {
+		return x.AfterRunSeq
+	}
+	return 0
+}
+
+func (x *SubscribeRunRequest) GetInteractiveApprovalSubscriber() bool {
+	if x != nil {
+		return x.InteractiveApprovalSubscriber
+	}
+	return false
+}
+
+type UnsubscribeRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnsubscribeRunRequest) Reset() {
+	*x = UnsubscribeRunRequest{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnsubscribeRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnsubscribeRunRequest) ProtoMessage() {}
+
+func (x *UnsubscribeRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnsubscribeRunRequest.ProtoReflect.Descriptor instead.
+func (*UnsubscribeRunRequest) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *UnsubscribeRunRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+type ClientEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Deprecated: Marked as deprecated in archite/v1/architeuthis.proto.
+	RequestId string `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*ClientEvent_SubmitPrompt
+	//	*ClientEvent_SubscribeRun
+	//	*ClientEvent_UnsubscribeRun
+	Event         isClientEvent_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientEvent) Reset() {
+	*x = ClientEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientEvent) ProtoMessage() {}
+
+func (x *ClientEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientEvent.ProtoReflect.Descriptor instead.
+func (*ClientEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{17}
+}
+
+// Deprecated: Marked as deprecated in archite/v1/architeuthis.proto.
+func (x *ClientEvent) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ClientEvent) GetEvent() isClientEvent_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *ClientEvent) GetSubmitPrompt() *StartRunRequest {
+	if x != nil {
+		if x, ok := x.Event.(*ClientEvent_SubmitPrompt); ok {
+			return x.SubmitPrompt
+		}
+	}
+	return nil
+}
+
+func (x *ClientEvent) GetSubscribeRun() *SubscribeRunRequest {
+	if x != nil {
+		if x, ok := x.Event.(*ClientEvent_SubscribeRun); ok {
+			return x.SubscribeRun
+		}
+	}
+	return nil
+}
+
+func (x *ClientEvent) GetUnsubscribeRun() *UnsubscribeRunRequest {
+	if x != nil {
+		if x, ok := x.Event.(*ClientEvent_UnsubscribeRun); ok {
+			return x.UnsubscribeRun
+		}
+	}
+	return nil
+}
+
+type isClientEvent_Event interface {
+	isClientEvent_Event()
+}
+
+type ClientEvent_SubmitPrompt struct {
+	SubmitPrompt *StartRunRequest `protobuf:"bytes,2,opt,name=submit_prompt,json=submitPrompt,proto3,oneof"`
+}
+
+type ClientEvent_SubscribeRun struct {
+	SubscribeRun *SubscribeRunRequest `protobuf:"bytes,3,opt,name=subscribe_run,json=subscribeRun,proto3,oneof"`
+}
+
+type ClientEvent_UnsubscribeRun struct {
+	UnsubscribeRun *UnsubscribeRunRequest `protobuf:"bytes,4,opt,name=unsubscribe_run,json=unsubscribeRun,proto3,oneof"`
+}
+
+func (*ClientEvent_SubmitPrompt) isClientEvent_Event() {}
+
+func (*ClientEvent_SubscribeRun) isClientEvent_Event() {}
+
+func (*ClientEvent_UnsubscribeRun) isClientEvent_Event() {}
+
+type RunStateChangedEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	State         RunState               `protobuf:"varint,1,opt,name=state,proto3,enum=archite.v1.RunState" json:"state,omitempty"`
+	PreviousState RunState               `protobuf:"varint,2,opt,name=previous_state,json=previousState,proto3,enum=archite.v1.RunState" json:"previous_state,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunStateChangedEvent) Reset() {
+	*x = RunStateChangedEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunStateChangedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunStateChangedEvent) ProtoMessage() {}
+
+func (x *RunStateChangedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunStateChangedEvent.ProtoReflect.Descriptor instead.
+func (*RunStateChangedEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *RunStateChangedEvent) GetState() RunState {
+	if x != nil {
+		return x.State
+	}
+	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *RunStateChangedEvent) GetPreviousState() RunState {
+	if x != nil {
+		return x.PreviousState
+	}
+	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *RunStateChangedEvent) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type NodeStateChangedEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	State         NodeState              `protobuf:"varint,2,opt,name=state,proto3,enum=archite.v1.NodeState" json:"state,omitempty"`
+	InfraRetries  int32                  `protobuf:"varint,3,opt,name=infra_retries,json=infraRetries,proto3" json:"infra_retries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeStateChangedEvent) Reset() {
+	*x = NodeStateChangedEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeStateChangedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeStateChangedEvent) ProtoMessage() {}
+
+func (x *NodeStateChangedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeStateChangedEvent.ProtoReflect.Descriptor instead.
+func (*NodeStateChangedEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *NodeStateChangedEvent) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *NodeStateChangedEvent) GetState() NodeState {
+	if x != nil {
+		return x.State
+	}
+	return NodeState_NODE_STATE_UNSPECIFIED
+}
+
+func (x *NodeStateChangedEvent) GetInfraRetries() int32 {
+	if x != nil {
+		return x.InfraRetries
+	}
+	return 0
+}
+
+type NodeUpsertedEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Node          *NodeSnapshot          `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeUpsertedEvent) Reset() {
+	*x = NodeUpsertedEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeUpsertedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeUpsertedEvent) ProtoMessage() {}
+
+func (x *NodeUpsertedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeUpsertedEvent.ProtoReflect.Descriptor instead.
+func (*NodeUpsertedEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *NodeUpsertedEvent) GetNode() *NodeSnapshot {
+	if x != nil {
+		return x.Node
+	}
+	return nil
+}
+
+type NodeDeletedEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeDeletedEvent) Reset() {
+	*x = NodeDeletedEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeDeletedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeDeletedEvent) ProtoMessage() {}
+
+func (x *NodeDeletedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeDeletedEvent.ProtoReflect.Descriptor instead.
+func (*NodeDeletedEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *NodeDeletedEvent) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+type ReplayCaughtUpEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ThroughRunSeq int64                  `protobuf:"varint,1,opt,name=through_run_seq,json=throughRunSeq,proto3" json:"through_run_seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplayCaughtUpEvent) Reset() {
+	*x = ReplayCaughtUpEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplayCaughtUpEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplayCaughtUpEvent) ProtoMessage() {}
+
+func (x *ReplayCaughtUpEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplayCaughtUpEvent.ProtoReflect.Descriptor instead.
+func (*ReplayCaughtUpEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ReplayCaughtUpEvent) GetThroughRunSeq() int64 {
+	if x != nil {
+		return x.ThroughRunSeq
+	}
+	return 0
+}
+
+type SubscriptionErrorEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Status        *status.Status         `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubscriptionErrorEvent) Reset() {
+	*x = SubscriptionErrorEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubscriptionErrorEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubscriptionErrorEvent) ProtoMessage() {}
+
+func (x *SubscriptionErrorEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubscriptionErrorEvent.ProtoReflect.Descriptor instead.
+func (*SubscriptionErrorEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SubscriptionErrorEvent) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *SubscriptionErrorEvent) GetStatus() *status.Status {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type ServerEvent struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	RunId            string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	EventId          string                 `protobuf:"bytes,2,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	RunSeq           int64                  `protobuf:"varint,3,opt,name=run_seq,json=runSeq,proto3" json:"run_seq,omitempty"`
+	OccurredAtUnixUs int64                  `protobuf:"varint,4,opt,name=occurred_at_unix_us,json=occurredAtUnixUs,proto3" json:"occurred_at_unix_us,omitempty"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*ServerEvent_RunState
+	//	*ServerEvent_NodeState
+	//	*ServerEvent_NodeUpserted
+	//	*ServerEvent_NodeDeleted
+	//	*ServerEvent_ReplayCaughtUp
+	//	*ServerEvent_SubscriptionError
+	Event         isServerEvent_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServerEvent) Reset() {
+	*x = ServerEvent{}
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServerEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServerEvent) ProtoMessage() {}
+
+func (x *ServerEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_archite_v1_architeuthis_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServerEvent.ProtoReflect.Descriptor instead.
+func (*ServerEvent) Descriptor() ([]byte, []int) {
+	return file_archite_v1_architeuthis_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ServerEvent) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *ServerEvent) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *ServerEvent) GetRunSeq() int64 {
+	if x != nil {
+		return x.RunSeq
+	}
+	return 0
+}
+
+func (x *ServerEvent) GetOccurredAtUnixUs() int64 {
+	if x != nil {
+		return x.OccurredAtUnixUs
+	}
+	return 0
+}
+
+func (x *ServerEvent) GetEvent() isServerEvent_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *ServerEvent) GetRunState() *RunStateChangedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*ServerEvent_RunState); ok {
+			return x.RunState
+		}
+	}
+	return nil
+}
+
+func (x *ServerEvent) GetNodeState() *NodeStateChangedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*ServerEvent_NodeState); ok {
+			return x.NodeState
+		}
+	}
+	return nil
+}
+
+func (x *ServerEvent) GetNodeUpserted() *NodeUpsertedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*ServerEvent_NodeUpserted); ok {
+			return x.NodeUpserted
+		}
+	}
+	return nil
+}
+
+func (x *ServerEvent) GetNodeDeleted() *NodeDeletedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*ServerEvent_NodeDeleted); ok {
+			return x.NodeDeleted
+		}
+	}
+	return nil
+}
+
+func (x *ServerEvent) GetReplayCaughtUp() *ReplayCaughtUpEvent {
+	if x != nil {
+		if x, ok := x.Event.(*ServerEvent_ReplayCaughtUp); ok {
+			return x.ReplayCaughtUp
+		}
+	}
+	return nil
+}
+
+func (x *ServerEvent) GetSubscriptionError() *SubscriptionErrorEvent {
+	if x != nil {
+		if x, ok := x.Event.(*ServerEvent_SubscriptionError); ok {
+			return x.SubscriptionError
+		}
+	}
+	return nil
+}
+
+type isServerEvent_Event interface {
+	isServerEvent_Event()
+}
+
+type ServerEvent_RunState struct {
+	RunState *RunStateChangedEvent `protobuf:"bytes,5,opt,name=run_state,json=runState,proto3,oneof"`
+}
+
+type ServerEvent_NodeState struct {
+	NodeState *NodeStateChangedEvent `protobuf:"bytes,6,opt,name=node_state,json=nodeState,proto3,oneof"`
+}
+
+type ServerEvent_NodeUpserted struct {
+	NodeUpserted *NodeUpsertedEvent `protobuf:"bytes,7,opt,name=node_upserted,json=nodeUpserted,proto3,oneof"`
+}
+
+type ServerEvent_NodeDeleted struct {
+	NodeDeleted *NodeDeletedEvent `protobuf:"bytes,8,opt,name=node_deleted,json=nodeDeleted,proto3,oneof"`
+}
+
+type ServerEvent_ReplayCaughtUp struct {
+	ReplayCaughtUp *ReplayCaughtUpEvent `protobuf:"bytes,9,opt,name=replay_caught_up,json=replayCaughtUp,proto3,oneof"`
+}
+
+type ServerEvent_SubscriptionError struct {
+	SubscriptionError *SubscriptionErrorEvent `protobuf:"bytes,10,opt,name=subscription_error,json=subscriptionError,proto3,oneof"`
+}
+
+func (*ServerEvent_RunState) isServerEvent_Event() {}
+
+func (*ServerEvent_NodeState) isServerEvent_Event() {}
+
+func (*ServerEvent_NodeUpserted) isServerEvent_Event() {}
+
+func (*ServerEvent_NodeDeleted) isServerEvent_Event() {}
+
+func (*ServerEvent_ReplayCaughtUp) isServerEvent_Event() {}
+
+func (*ServerEvent_SubscriptionError) isServerEvent_Event() {}
+
 var File_archite_v1_architeuthis_proto protoreflect.FileDescriptor
 
 const file_archite_v1_architeuthis_proto_rawDesc = "" +
 	"\n" +
 	"\x1darchite/v1/architeuthis.proto\x12\n" +
-	"archite.v1\"\x1e\n" +
+	"archite.v1\x1a\x17google/rpc/status.proto\"\x1e\n" +
 	"\x1cGetServerCapabilitiesRequest\"c\n" +
 	"\x1dGetServerCapabilitiesResponse\x12B\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1e.archite.v1.ClientCapabilitiesR\fcapabilities\"\xd3\x03\n" +
@@ -218,9 +1888,147 @@ const file_archite_v1_architeuthis_proto_rawDesc = "" +
 	"\x13supported_languages\x18\x05 \x03(\tR\x12supportedLanguages\x126\n" +
 	"\x17update_mirror_available\x18\x06 \x01(\bR\x15updateMirrorAvailable\x127\n" +
 	"\x18min_required_release_seq\x18\a \x01(\x04R\x15minRequiredReleaseSeq\x12,\n" +
-	"\x12latest_release_seq\x18\b \x01(\x04R\x10latestReleaseSeq2\x83\x01\n" +
+	"\x12latest_release_seq\x18\b \x01(\x04R\x10latestReleaseSeq\"\xb5\x01\n" +
+	"\x0fStartRunRequest\x12'\n" +
+	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\x12\x19\n" +
+	"\bscope_id\x18\x02 \x01(\tR\ascopeId\x12\x1c\n" +
+	"\tobjective\x18\x03 \x01(\tR\tobjective\x12@\n" +
+	"\x0erequested_tier\x18\x04 \x01(\x0e2\x19.archite.v1.ExecutionTierR\rrequestedTier\"\xc4\x01\n" +
+	"\x10StartRunResponse\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12*\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x14.archite.v1.RunStateR\x05state\x12@\n" +
+	"\x0eeffective_tier\x18\x03 \x01(\x0e2\x19.archite.v1.ExecutionTierR\reffectiveTier\x12+\n" +
+	"\x12created_at_run_seq\x18\x04 \x01(\x03R\x0fcreatedAtRunSeq\"\xca\x02\n" +
+	"\n" +
+	"RunSummary\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x19\n" +
+	"\bscope_id\x18\x02 \x01(\tR\ascopeId\x12\x1c\n" +
+	"\tobjective\x18\x03 \x01(\tR\tobjective\x12*\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x14.archite.v1.RunStateR\x05state\x12@\n" +
+	"\x0eeffective_tier\x18\x05 \x01(\x0e2\x19.archite.v1.ExecutionTierR\reffectiveTier\x12$\n" +
+	"\x0elatest_run_seq\x18\x06 \x01(\x03R\flatestRunSeq\x12+\n" +
+	"\x12created_at_unix_us\x18\a \x01(\x03R\x0fcreatedAtUnixUs\x12+\n" +
+	"\x12updated_at_unix_us\x18\b \x01(\x03R\x0fupdatedAtUnixUs\",\n" +
+	"\x13GetRunStatusRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"x\n" +
+	"\x14GetRunStatusResponse\x120\n" +
+	"\asummary\x18\x01 \x01(\v2\x16.archite.v1.RunSummaryR\asummary\x12.\n" +
+	"\x05nodes\x18\x02 \x03(\v2\x18.archite.v1.NodeSnapshotR\x05nodes\"\xe7\x01\n" +
+	"\x0fListRunsRequest\x12?\n" +
+	"\vtier_filter\x18\x01 \x01(\x0e2\x19.archite.v1.ExecutionTierH\x00R\n" +
+	"tierFilter\x88\x01\x01\x12\x19\n" +
+	"\bscope_id\x18\x02 \x01(\tR\ascopeId\x12,\n" +
+	"\x06states\x18\x03 \x03(\x0e2\x14.archite.v1.RunStateR\x06states\x12\x1b\n" +
+	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x05 \x01(\tR\tpageTokenB\x0e\n" +
+	"\f_tier_filter\"f\n" +
+	"\x10ListRunsResponse\x12*\n" +
+	"\x04runs\x18\x01 \x03(\v2\x16.archite.v1.RunSummaryR\x04runs\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"j\n" +
+	"\x10CancelRunRequest\x12'\n" +
+	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\x83\x01\n" +
+	"\x11CancelRunResponse\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12*\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x14.archite.v1.RunStateR\x05state\x12+\n" +
+	"\x12settled_at_run_seq\x18\x03 \x01(\x03R\x0fsettledAtRunSeq\"\x84\x02\n" +
+	"\fNodeSnapshot\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12+\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x15.archite.v1.NodeStateR\x05state\x12/\n" +
+	"\x14last_applied_run_seq\x18\x03 \x01(\x03R\x11lastAppliedRunSeq\x12#\n" +
+	"\rinfra_retries\x18\x04 \x01(\x05R\finfraRetries\x12+\n" +
+	"\x12created_at_unix_us\x18\x05 \x01(\x03R\x0fcreatedAtUnixUs\x12+\n" +
+	"\x12updated_at_unix_us\x18\x06 \x01(\x03R\x0fupdatedAtUnixUs\"k\n" +
+	"\x16SyncRunSnapshotRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"\xc5\x01\n" +
+	"\x17SyncRunSnapshotResponse\x12 \n" +
+	"\fbase_run_seq\x18\x01 \x01(\x03R\n" +
+	"baseRunSeq\x120\n" +
+	"\asummary\x18\x02 \x01(\v2\x16.archite.v1.RunSummaryR\asummary\x12.\n" +
+	"\x05nodes\x18\x03 \x03(\v2\x18.archite.v1.NodeSnapshotR\x05nodes\x12&\n" +
+	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\"\x98\x01\n" +
+	"\x13SubscribeRunRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\"\n" +
+	"\rafter_run_seq\x18\x02 \x01(\x03R\vafterRunSeq\x12F\n" +
+	"\x1finteractive_approval_subscriber\x18\x03 \x01(\bR\x1dinteractiveApprovalSubscriber\".\n" +
+	"\x15UnsubscribeRunRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\xae\x02\n" +
+	"\vClientEvent\x12!\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\x02\x18\x01R\trequestId\x12B\n" +
+	"\rsubmit_prompt\x18\x02 \x01(\v2\x1b.archite.v1.StartRunRequestH\x00R\fsubmitPrompt\x12F\n" +
+	"\rsubscribe_run\x18\x03 \x01(\v2\x1f.archite.v1.SubscribeRunRequestH\x00R\fsubscribeRun\x12L\n" +
+	"\x0funsubscribe_run\x18\x04 \x01(\v2!.archite.v1.UnsubscribeRunRequestH\x00R\x0eunsubscribeRunB\a\n" +
+	"\x05eventJ\x04\b\b\x10\tR\x13fetch_approval_diff\"\x97\x01\n" +
+	"\x14RunStateChangedEvent\x12*\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x14.archite.v1.RunStateR\x05state\x12;\n" +
+	"\x0eprevious_state\x18\x02 \x01(\x0e2\x14.archite.v1.RunStateR\rpreviousState\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\x82\x01\n" +
+	"\x15NodeStateChangedEvent\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12+\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x15.archite.v1.NodeStateR\x05state\x12#\n" +
+	"\rinfra_retries\x18\x03 \x01(\x05R\finfraRetries\"A\n" +
+	"\x11NodeUpsertedEvent\x12,\n" +
+	"\x04node\x18\x01 \x01(\v2\x18.archite.v1.NodeSnapshotR\x04node\"+\n" +
+	"\x10NodeDeletedEvent\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"=\n" +
+	"\x13ReplayCaughtUpEvent\x12&\n" +
+	"\x0fthrough_run_seq\x18\x01 \x01(\x03R\rthroughRunSeq\"[\n" +
+	"\x16SubscriptionErrorEvent\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12*\n" +
+	"\x06status\x18\x02 \x01(\v2\x12.google.rpc.StatusR\x06status\"\xc0\x04\n" +
+	"\vServerEvent\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x19\n" +
+	"\bevent_id\x18\x02 \x01(\tR\aeventId\x12\x17\n" +
+	"\arun_seq\x18\x03 \x01(\x03R\x06runSeq\x12-\n" +
+	"\x13occurred_at_unix_us\x18\x04 \x01(\x03R\x10occurredAtUnixUs\x12?\n" +
+	"\trun_state\x18\x05 \x01(\v2 .archite.v1.RunStateChangedEventH\x00R\brunState\x12B\n" +
+	"\n" +
+	"node_state\x18\x06 \x01(\v2!.archite.v1.NodeStateChangedEventH\x00R\tnodeState\x12D\n" +
+	"\rnode_upserted\x18\a \x01(\v2\x1d.archite.v1.NodeUpsertedEventH\x00R\fnodeUpserted\x12A\n" +
+	"\fnode_deleted\x18\b \x01(\v2\x1c.archite.v1.NodeDeletedEventH\x00R\vnodeDeleted\x12K\n" +
+	"\x10replay_caught_up\x18\t \x01(\v2\x1f.archite.v1.ReplayCaughtUpEventH\x00R\x0ereplayCaughtUp\x12S\n" +
+	"\x12subscription_error\x18\n" +
+	" \x01(\v2\".archite.v1.SubscriptionErrorEventH\x00R\x11subscriptionErrorB\a\n" +
+	"\x05event*\xcf\x02\n" +
+	"\bRunState\x12\x19\n" +
+	"\x15RUN_STATE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10RUN_STATE_QUEUED\x10\x01\x12\x16\n" +
+	"\x12RUN_STATE_PLANNING\x10\x02\x12\x1c\n" +
+	"\x18RUN_STATE_AWAITING_HUMAN\x10\x03\x12\x15\n" +
+	"\x11RUN_STATE_RUNNING\x10\x04\x12\x17\n" +
+	"\x13RUN_STATE_VERIFYING\x10\x05\x12\x19\n" +
+	"\x15RUN_STATE_INTEGRATING\x10\x06\x12\x1e\n" +
+	"\x1aRUN_STATE_FROZEN_EMERGENCY\x10\a\x12 \n" +
+	"\x1cRUN_STATE_FROZEN_NEEDS_RETRY\x10\b\x12\x17\n" +
+	"\x13RUN_STATE_COMPLETED\x10\t\x12\x1d\n" +
+	"\x19RUN_STATE_FAILED_TERMINAL\x10\n" +
+	"\x12\x17\n" +
+	"\x13RUN_STATE_CANCELLED\x10\v*L\n" +
+	"\rExecutionTier\x12\x1e\n" +
+	"\x1aEXECUTION_TIER_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17EXECUTION_TIER_STANDARD\x10\x01*\xba\x01\n" +
+	"\tNodeState\x12\x1a\n" +
+	"\x16NODE_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12NODE_STATE_PENDING\x10\x01\x12\x16\n" +
+	"\x12NODE_STATE_RUNNING\x10\x02\x12\x18\n" +
+	"\x14NODE_STATE_COMPLETED\x10\x03\x12\x15\n" +
+	"\x11NODE_STATE_FAILED\x10\x04\x12\x18\n" +
+	"\x14NODE_STATE_CANCELLED\x10\x05\x12\x16\n" +
+	"\x12NODE_STATE_SKIPPED\x10\x062\xd1\x04\n" +
 	"\x13ArchiteuthisService\x12l\n" +
-	"\x15GetServerCapabilities\x12(.archite.v1.GetServerCapabilitiesRequest\x1a).archite.v1.GetServerCapabilitiesResponseBEZCgithub.com/archite-os/archite/pkg/protocol/gen/archite/v1;architev1b\x06proto3"
+	"\x15GetServerCapabilities\x12(.archite.v1.GetServerCapabilitiesRequest\x1a).archite.v1.GetServerCapabilitiesResponse\x12E\n" +
+	"\bStartRun\x12\x1b.archite.v1.StartRunRequest\x1a\x1c.archite.v1.StartRunResponse\x12Q\n" +
+	"\fGetRunStatus\x12\x1f.archite.v1.GetRunStatusRequest\x1a .archite.v1.GetRunStatusResponse\x12E\n" +
+	"\bListRuns\x12\x1b.archite.v1.ListRunsRequest\x1a\x1c.archite.v1.ListRunsResponse\x12H\n" +
+	"\tCancelRun\x12\x1c.archite.v1.CancelRunRequest\x1a\x1d.archite.v1.CancelRunResponse\x12Z\n" +
+	"\x0fSyncRunSnapshot\x12\".archite.v1.SyncRunSnapshotRequest\x1a#.archite.v1.SyncRunSnapshotResponse\x12E\n" +
+	"\rSessionStream\x12\x17.archite.v1.ClientEvent\x1a\x17.archite.v1.ServerEvent(\x010\x01BEZCgithub.com/archite-os/archite/pkg/protocol/gen/archite/v1;architev1b\x06proto3"
 
 var (
 	file_archite_v1_architeuthis_proto_rawDescOnce sync.Once
@@ -234,21 +2042,88 @@ func file_archite_v1_architeuthis_proto_rawDescGZIP() []byte {
 	return file_archite_v1_architeuthis_proto_rawDescData
 }
 
-var file_archite_v1_architeuthis_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_archite_v1_architeuthis_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_archite_v1_architeuthis_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_archite_v1_architeuthis_proto_goTypes = []any{
-	(*GetServerCapabilitiesRequest)(nil),  // 0: archite.v1.GetServerCapabilitiesRequest
-	(*GetServerCapabilitiesResponse)(nil), // 1: archite.v1.GetServerCapabilitiesResponse
-	(*ClientCapabilities)(nil),            // 2: archite.v1.ClientCapabilities
+	(RunState)(0),                         // 0: archite.v1.RunState
+	(ExecutionTier)(0),                    // 1: archite.v1.ExecutionTier
+	(NodeState)(0),                        // 2: archite.v1.NodeState
+	(*GetServerCapabilitiesRequest)(nil),  // 3: archite.v1.GetServerCapabilitiesRequest
+	(*GetServerCapabilitiesResponse)(nil), // 4: archite.v1.GetServerCapabilitiesResponse
+	(*ClientCapabilities)(nil),            // 5: archite.v1.ClientCapabilities
+	(*StartRunRequest)(nil),               // 6: archite.v1.StartRunRequest
+	(*StartRunResponse)(nil),              // 7: archite.v1.StartRunResponse
+	(*RunSummary)(nil),                    // 8: archite.v1.RunSummary
+	(*GetRunStatusRequest)(nil),           // 9: archite.v1.GetRunStatusRequest
+	(*GetRunStatusResponse)(nil),          // 10: archite.v1.GetRunStatusResponse
+	(*ListRunsRequest)(nil),               // 11: archite.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),              // 12: archite.v1.ListRunsResponse
+	(*CancelRunRequest)(nil),              // 13: archite.v1.CancelRunRequest
+	(*CancelRunResponse)(nil),             // 14: archite.v1.CancelRunResponse
+	(*NodeSnapshot)(nil),                  // 15: archite.v1.NodeSnapshot
+	(*SyncRunSnapshotRequest)(nil),        // 16: archite.v1.SyncRunSnapshotRequest
+	(*SyncRunSnapshotResponse)(nil),       // 17: archite.v1.SyncRunSnapshotResponse
+	(*SubscribeRunRequest)(nil),           // 18: archite.v1.SubscribeRunRequest
+	(*UnsubscribeRunRequest)(nil),         // 19: archite.v1.UnsubscribeRunRequest
+	(*ClientEvent)(nil),                   // 20: archite.v1.ClientEvent
+	(*RunStateChangedEvent)(nil),          // 21: archite.v1.RunStateChangedEvent
+	(*NodeStateChangedEvent)(nil),         // 22: archite.v1.NodeStateChangedEvent
+	(*NodeUpsertedEvent)(nil),             // 23: archite.v1.NodeUpsertedEvent
+	(*NodeDeletedEvent)(nil),              // 24: archite.v1.NodeDeletedEvent
+	(*ReplayCaughtUpEvent)(nil),           // 25: archite.v1.ReplayCaughtUpEvent
+	(*SubscriptionErrorEvent)(nil),        // 26: archite.v1.SubscriptionErrorEvent
+	(*ServerEvent)(nil),                   // 27: archite.v1.ServerEvent
+	(*status.Status)(nil),                 // 28: google.rpc.Status
 }
 var file_archite_v1_architeuthis_proto_depIdxs = []int32{
-	2, // 0: archite.v1.GetServerCapabilitiesResponse.capabilities:type_name -> archite.v1.ClientCapabilities
-	0, // 1: archite.v1.ArchiteuthisService.GetServerCapabilities:input_type -> archite.v1.GetServerCapabilitiesRequest
-	1, // 2: archite.v1.ArchiteuthisService.GetServerCapabilities:output_type -> archite.v1.GetServerCapabilitiesResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	5,  // 0: archite.v1.GetServerCapabilitiesResponse.capabilities:type_name -> archite.v1.ClientCapabilities
+	1,  // 1: archite.v1.StartRunRequest.requested_tier:type_name -> archite.v1.ExecutionTier
+	0,  // 2: archite.v1.StartRunResponse.state:type_name -> archite.v1.RunState
+	1,  // 3: archite.v1.StartRunResponse.effective_tier:type_name -> archite.v1.ExecutionTier
+	0,  // 4: archite.v1.RunSummary.state:type_name -> archite.v1.RunState
+	1,  // 5: archite.v1.RunSummary.effective_tier:type_name -> archite.v1.ExecutionTier
+	8,  // 6: archite.v1.GetRunStatusResponse.summary:type_name -> archite.v1.RunSummary
+	15, // 7: archite.v1.GetRunStatusResponse.nodes:type_name -> archite.v1.NodeSnapshot
+	1,  // 8: archite.v1.ListRunsRequest.tier_filter:type_name -> archite.v1.ExecutionTier
+	0,  // 9: archite.v1.ListRunsRequest.states:type_name -> archite.v1.RunState
+	8,  // 10: archite.v1.ListRunsResponse.runs:type_name -> archite.v1.RunSummary
+	0,  // 11: archite.v1.CancelRunResponse.state:type_name -> archite.v1.RunState
+	2,  // 12: archite.v1.NodeSnapshot.state:type_name -> archite.v1.NodeState
+	8,  // 13: archite.v1.SyncRunSnapshotResponse.summary:type_name -> archite.v1.RunSummary
+	15, // 14: archite.v1.SyncRunSnapshotResponse.nodes:type_name -> archite.v1.NodeSnapshot
+	6,  // 15: archite.v1.ClientEvent.submit_prompt:type_name -> archite.v1.StartRunRequest
+	18, // 16: archite.v1.ClientEvent.subscribe_run:type_name -> archite.v1.SubscribeRunRequest
+	19, // 17: archite.v1.ClientEvent.unsubscribe_run:type_name -> archite.v1.UnsubscribeRunRequest
+	0,  // 18: archite.v1.RunStateChangedEvent.state:type_name -> archite.v1.RunState
+	0,  // 19: archite.v1.RunStateChangedEvent.previous_state:type_name -> archite.v1.RunState
+	2,  // 20: archite.v1.NodeStateChangedEvent.state:type_name -> archite.v1.NodeState
+	15, // 21: archite.v1.NodeUpsertedEvent.node:type_name -> archite.v1.NodeSnapshot
+	28, // 22: archite.v1.SubscriptionErrorEvent.status:type_name -> google.rpc.Status
+	21, // 23: archite.v1.ServerEvent.run_state:type_name -> archite.v1.RunStateChangedEvent
+	22, // 24: archite.v1.ServerEvent.node_state:type_name -> archite.v1.NodeStateChangedEvent
+	23, // 25: archite.v1.ServerEvent.node_upserted:type_name -> archite.v1.NodeUpsertedEvent
+	24, // 26: archite.v1.ServerEvent.node_deleted:type_name -> archite.v1.NodeDeletedEvent
+	25, // 27: archite.v1.ServerEvent.replay_caught_up:type_name -> archite.v1.ReplayCaughtUpEvent
+	26, // 28: archite.v1.ServerEvent.subscription_error:type_name -> archite.v1.SubscriptionErrorEvent
+	3,  // 29: archite.v1.ArchiteuthisService.GetServerCapabilities:input_type -> archite.v1.GetServerCapabilitiesRequest
+	6,  // 30: archite.v1.ArchiteuthisService.StartRun:input_type -> archite.v1.StartRunRequest
+	9,  // 31: archite.v1.ArchiteuthisService.GetRunStatus:input_type -> archite.v1.GetRunStatusRequest
+	11, // 32: archite.v1.ArchiteuthisService.ListRuns:input_type -> archite.v1.ListRunsRequest
+	13, // 33: archite.v1.ArchiteuthisService.CancelRun:input_type -> archite.v1.CancelRunRequest
+	16, // 34: archite.v1.ArchiteuthisService.SyncRunSnapshot:input_type -> archite.v1.SyncRunSnapshotRequest
+	20, // 35: archite.v1.ArchiteuthisService.SessionStream:input_type -> archite.v1.ClientEvent
+	4,  // 36: archite.v1.ArchiteuthisService.GetServerCapabilities:output_type -> archite.v1.GetServerCapabilitiesResponse
+	7,  // 37: archite.v1.ArchiteuthisService.StartRun:output_type -> archite.v1.StartRunResponse
+	10, // 38: archite.v1.ArchiteuthisService.GetRunStatus:output_type -> archite.v1.GetRunStatusResponse
+	12, // 39: archite.v1.ArchiteuthisService.ListRuns:output_type -> archite.v1.ListRunsResponse
+	14, // 40: archite.v1.ArchiteuthisService.CancelRun:output_type -> archite.v1.CancelRunResponse
+	17, // 41: archite.v1.ArchiteuthisService.SyncRunSnapshot:output_type -> archite.v1.SyncRunSnapshotResponse
+	27, // 42: archite.v1.ArchiteuthisService.SessionStream:output_type -> archite.v1.ServerEvent
+	36, // [36:43] is the sub-list for method output_type
+	29, // [29:36] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_archite_v1_architeuthis_proto_init() }
@@ -256,18 +2131,33 @@ func file_archite_v1_architeuthis_proto_init() {
 	if File_archite_v1_architeuthis_proto != nil {
 		return
 	}
+	file_archite_v1_architeuthis_proto_msgTypes[8].OneofWrappers = []any{}
+	file_archite_v1_architeuthis_proto_msgTypes[17].OneofWrappers = []any{
+		(*ClientEvent_SubmitPrompt)(nil),
+		(*ClientEvent_SubscribeRun)(nil),
+		(*ClientEvent_UnsubscribeRun)(nil),
+	}
+	file_archite_v1_architeuthis_proto_msgTypes[24].OneofWrappers = []any{
+		(*ServerEvent_RunState)(nil),
+		(*ServerEvent_NodeState)(nil),
+		(*ServerEvent_NodeUpserted)(nil),
+		(*ServerEvent_NodeDeleted)(nil),
+		(*ServerEvent_ReplayCaughtUp)(nil),
+		(*ServerEvent_SubscriptionError)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_archite_v1_architeuthis_proto_rawDesc), len(file_archite_v1_architeuthis_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   3,
+			NumEnums:      3,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_archite_v1_architeuthis_proto_goTypes,
 		DependencyIndexes: file_archite_v1_architeuthis_proto_depIdxs,
+		EnumInfos:         file_archite_v1_architeuthis_proto_enumTypes,
 		MessageInfos:      file_archite_v1_architeuthis_proto_msgTypes,
 	}.Build()
 	File_archite_v1_architeuthis_proto = out.File
