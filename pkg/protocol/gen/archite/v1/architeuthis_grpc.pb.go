@@ -25,6 +25,7 @@ const (
 	ArchiteuthisService_ListRuns_FullMethodName              = "/archite.v1.ArchiteuthisService/ListRuns"
 	ArchiteuthisService_CancelRun_FullMethodName             = "/archite.v1.ArchiteuthisService/CancelRun"
 	ArchiteuthisService_SyncRunSnapshot_FullMethodName       = "/archite.v1.ArchiteuthisService/SyncRunSnapshot"
+	ArchiteuthisService_StreamRunLogs_FullMethodName         = "/archite.v1.ArchiteuthisService/StreamRunLogs"
 	ArchiteuthisService_SessionStream_FullMethodName         = "/archite.v1.ArchiteuthisService/SessionStream"
 )
 
@@ -38,6 +39,7 @@ type ArchiteuthisServiceClient interface {
 	ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*ListRunsResponse, error)
 	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error)
 	SyncRunSnapshot(ctx context.Context, in *SyncRunSnapshotRequest, opts ...grpc.CallOption) (*SyncRunSnapshotResponse, error)
+	StreamRunLogs(ctx context.Context, in *StreamRunLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RunLogChunk], error)
 	// buf:lint:ignore RPC_REQUEST_STANDARD_NAME
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	SessionStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ClientEvent, ServerEvent], error)
@@ -111,9 +113,28 @@ func (c *architeuthisServiceClient) SyncRunSnapshot(ctx context.Context, in *Syn
 	return out, nil
 }
 
+func (c *architeuthisServiceClient) StreamRunLogs(ctx context.Context, in *StreamRunLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RunLogChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ArchiteuthisService_ServiceDesc.Streams[0], ArchiteuthisService_StreamRunLogs_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[StreamRunLogsRequest, RunLogChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ArchiteuthisService_StreamRunLogsClient = grpc.ServerStreamingClient[RunLogChunk]
+
 func (c *architeuthisServiceClient) SessionStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ClientEvent, ServerEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ArchiteuthisService_ServiceDesc.Streams[0], ArchiteuthisService_SessionStream_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &ArchiteuthisService_ServiceDesc.Streams[1], ArchiteuthisService_SessionStream_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +155,7 @@ type ArchiteuthisServiceServer interface {
 	ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error)
 	CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error)
 	SyncRunSnapshot(context.Context, *SyncRunSnapshotRequest) (*SyncRunSnapshotResponse, error)
+	StreamRunLogs(*StreamRunLogsRequest, grpc.ServerStreamingServer[RunLogChunk]) error
 	// buf:lint:ignore RPC_REQUEST_STANDARD_NAME
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	SessionStream(grpc.BidiStreamingServer[ClientEvent, ServerEvent]) error
@@ -164,6 +186,9 @@ func (UnimplementedArchiteuthisServiceServer) CancelRun(context.Context, *Cancel
 }
 func (UnimplementedArchiteuthisServiceServer) SyncRunSnapshot(context.Context, *SyncRunSnapshotRequest) (*SyncRunSnapshotResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SyncRunSnapshot not implemented")
+}
+func (UnimplementedArchiteuthisServiceServer) StreamRunLogs(*StreamRunLogsRequest, grpc.ServerStreamingServer[RunLogChunk]) error {
+	return status.Error(codes.Unimplemented, "method StreamRunLogs not implemented")
 }
 func (UnimplementedArchiteuthisServiceServer) SessionStream(grpc.BidiStreamingServer[ClientEvent, ServerEvent]) error {
 	return status.Error(codes.Unimplemented, "method SessionStream not implemented")
@@ -297,6 +322,17 @@ func _ArchiteuthisService_SyncRunSnapshot_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ArchiteuthisService_StreamRunLogs_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(StreamRunLogsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(ArchiteuthisServiceServer).StreamRunLogs(m, &grpc.GenericServerStream[StreamRunLogsRequest, RunLogChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ArchiteuthisService_StreamRunLogsServer = grpc.ServerStreamingServer[RunLogChunk]
+
 func _ArchiteuthisService_SessionStream_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(ArchiteuthisServiceServer).SessionStream(&grpc.GenericServerStream[ClientEvent, ServerEvent]{ServerStream: stream})
 }
@@ -337,6 +373,11 @@ var ArchiteuthisService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamRunLogs",
+			Handler:       _ArchiteuthisService_StreamRunLogs_Handler,
+			ServerStreams: true,
+		},
 		{
 			StreamName:    "SessionStream",
 			Handler:       _ArchiteuthisService_SessionStream_Handler,

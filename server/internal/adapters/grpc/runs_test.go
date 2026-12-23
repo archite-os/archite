@@ -675,3 +675,350 @@ func (b *blockingRunControlStore) ListRunsSummary(ctx context.Context, filter po
 	b.lastLimit = filter.Limit
 	return b.RunControlStore.ListRunsSummary(ctx, filter)
 }
+
+type recordingDispatcher struct {
+	mu      sync.Mutex
+	wakeups []identity.BinaryUUID
+	cancels []identity.BinaryUUID
+}
+
+func (d *recordingDispatcher) Wakeup(runID identity.BinaryUUID) {
+	d.mu.Lock()
+	d.wakeups = append(d.wakeups, runID)
+	d.mu.Unlock()
+}
+
+func (d *recordingDispatcher) CancelActive(runID identity.BinaryUUID) {
+	d.mu.Lock()
+	d.cancels = append(d.cancels, runID)
+	d.mu.Unlock()
+}
+
+func (d *recordingDispatcher) Wakeups() []identity.BinaryUUID {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]identity.BinaryUUID, len(d.wakeups))
+	copy(out, d.wakeups)
+	return out
+}
+
+func (d *recordingDispatcher) Cancels() []identity.BinaryUUID {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]identity.BinaryUUID, len(d.cancels))
+	copy(out, d.cancels)
+	return out
+}
+
+func startRunTestServerWithDispatcher(t *testing.T, disp ports.RunDispatcher) *runTestEnv {
+	t.Helper()
+
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "core.db")
+	sockPath := filepath.Join(dir, "archite.sock")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		cancel()
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("db.Close: %v", err)
+		}
+	})
+	if err := migrations.Migrate(ctx, db); err != nil {
+		cancel()
+		t.Fatalf("migrations.Migrate: %v", err)
+	}
+	if err := migrations.SeedSystemTenants(ctx, db); err != nil {
+		cancel()
+		t.Fatalf("migrations.SeedSystemTenants: %v", err)
+	}
+
+	store := sqlite.NewControlPlaneStoreWithOptions(db, sqlite.WithDefaultMaxOutboxPending(64))
+	var wake atomic.Int32
+	store.SetOutboxWakeup(func() { wake.Add(1) })
+
+	bus := eventbus.New(eventbus.Config{BufferSize: 16})
+	t.Cleanup(func() { _ = bus.Close() })
+
+	var clock atomic.Int64
+	clock.Store(1_700_000_000_000_000)
+
+	lis, err := Open(ctx, sockPath)
+	if err != nil {
+		cancel()
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := lis.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Errorf("lis.Close: %v", err)
+		}
+	})
+
+	srv := New(Config{
+		Version:           "test-run-dispatcher",
+		ShutdownTimeout:   5 * time.Second,
+		ReadyCheck:        db.PingContext,
+		ControlPlaneStore: store,
+		ReplayRetention:   ports.MinReplayRetention,
+		MaxOutboxPending:  64,
+		EventBus:          bus,
+		IdempotencyStore:  store,
+		RunControlStore:   store,
+		RunDispatcher:     disp,
+		Clock: func() time.Time {
+			return time.UnixMicro(clock.Load()).UTC()
+		},
+	}, obs.New(obs.Config{Level: slog.LevelError, Writer: io.Discard}))
+
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- srv.Serve(ctx, lis.NetListener())
+	}()
+	t.Cleanup(func() {
+		cancel()
+		waitServeErr(t, serveErr)
+	})
+
+	conn, err := grpc.NewClient(
+		"unix://"+sockPath,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatalf("grpc.NewClient: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("conn.Close: %v", err)
+		}
+	})
+
+	return &runTestEnv{
+		db:     db,
+		store:  store,
+		bus:    bus,
+		client: architev1.NewArchiteuthisServiceClient(conn),
+		clock:  &clock,
+		wake:   &wake,
+	}
+}
+
+func TestInvariant_StartRun_Defaults(t *testing.T) {
+	disp := &recordingDispatcher{}
+	env := startRunTestServerWithDispatcher(t, disp)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	// 1. Omitted target -> QUEUED with empty target fields and zero Wakeup.
+	r1, err := env.client.StartRun(ctx, &architev1.StartRunRequest{
+		IdempotencyKey: "defaults-omitted",
+		ScopeId:        "repo/x",
+		Objective:      "no target",
+	}, grpc.WaitForReady(true))
+	if err != nil {
+		t.Fatalf("StartRun omitted: %v", err)
+	}
+	if r1.GetState() != architev1.RunState_RUN_STATE_QUEUED {
+		t.Fatalf("r1 state = %v, want QUEUED", r1.GetState())
+	}
+	id1, err := identity.ParseBinaryUUID(r1.GetRunId())
+	if err != nil {
+		t.Fatalf("parse id1: %v", err)
+	}
+	sum1, err := env.store.GetRunSummary(ctx, identity.SoloLocalTenantUUID, id1)
+	if err != nil {
+		t.Fatalf("GetRunSummary(1): %v", err)
+	}
+	if sum1.AdapterID != "" || sum1.RepoPath != "" || sum1.BaseRef != "" {
+		t.Fatalf("omitted target summary = (%q, %q, %q), want all empty", sum1.AdapterID, sum1.RepoPath, sum1.BaseRef)
+	}
+	if len(disp.Wakeups()) != 0 {
+		t.Fatalf("omitted target triggered Wakeup: %v", disp.Wakeups())
+	}
+
+	// 2. adapter_id + repo_path without base_ref -> defaults base_ref to "HEAD" and dispatches Wakeup once.
+	adapterID := "claude-code-cli"
+	repoPath := t.TempDir()
+	req2 := &architev1.StartRunRequest{
+		IdempotencyKey: "defaults-head",
+		ScopeId:        "repo/exec",
+		Objective:      "run task",
+		AdapterId:      &adapterID,
+		RepoPath:       &repoPath,
+	}
+	r2, err := env.client.StartRun(ctx, req2)
+	if err != nil {
+		t.Fatalf("StartRun target without base_ref: %v", err)
+	}
+	id2, err := identity.ParseBinaryUUID(r2.GetRunId())
+	if err != nil {
+		t.Fatalf("parse id2: %v", err)
+	}
+	sum2, err := env.store.GetRunSummary(ctx, identity.SoloLocalTenantUUID, id2)
+	if err != nil {
+		t.Fatalf("GetRunSummary(2): %v", err)
+	}
+	if sum2.AdapterID != adapterID || sum2.RepoPath != repoPath || sum2.BaseRef != "HEAD" {
+		t.Fatalf("summary(2) = (%q, %q, %q), want (%q, %q, %q)", sum2.AdapterID, sum2.RepoPath, sum2.BaseRef, adapterID, repoPath, "HEAD")
+	}
+	if got := disp.Wakeups(); len(got) != 1 || got[0] != id2 {
+		t.Fatalf("Wakeups after StartRun(2) = %v, want [%s]", got, id2)
+	}
+
+	// Idempotent replay must NOT fire duplicate Wakeup.
+	if _, err := env.client.StartRun(ctx, req2); err != nil {
+		t.Fatalf("StartRun(2) replay: %v", err)
+	}
+	if got := disp.Wakeups(); len(got) != 1 {
+		t.Fatalf("Wakeups after replay = %v, want len 1", got)
+	}
+
+	// 3. Explicit base_ref preserved and CancelRun invokes CancelActive only on transition.
+	customRef := "  main  "
+	r3, err := env.client.StartRun(ctx, &architev1.StartRunRequest{
+		IdempotencyKey: "defaults-explicit-ref",
+		ScopeId:        "repo/exec",
+		Objective:      "run task main",
+		AdapterId:      &adapterID,
+		RepoPath:       &repoPath,
+		BaseRef:        &customRef,
+	})
+	if err != nil {
+		t.Fatalf("StartRun explicit base_ref: %v", err)
+	}
+	id3, err := identity.ParseBinaryUUID(r3.GetRunId())
+	if err != nil {
+		t.Fatalf("parse id3: %v", err)
+	}
+	sum3, err := env.store.GetRunSummary(ctx, identity.SoloLocalTenantUUID, id3)
+	if err != nil {
+		t.Fatalf("GetRunSummary(3): %v", err)
+	}
+	if sum3.BaseRef != "main" {
+		t.Fatalf("summary(3).BaseRef = %q, want %q", sum3.BaseRef, "main")
+	}
+
+	if _, err := env.client.CancelRun(ctx, &architev1.CancelRunRequest{
+		IdempotencyKey: "cancel-disp-1",
+		RunId:          id3.String(),
+		Reason:         "stop",
+	}); err != nil {
+		t.Fatalf("CancelRun(id3): %v", err)
+	}
+	if got := disp.Cancels(); len(got) != 1 || got[0] != id3 {
+		t.Fatalf("Cancels after CancelRun = %v, want [%s]", got, id3)
+	}
+	// Idempotent re-cancel on CANCELLED (different key) must NOT fire CancelActive again.
+	if _, err := env.client.CancelRun(ctx, &architev1.CancelRunRequest{
+		IdempotencyKey: "cancel-disp-2",
+		RunId:          id3.String(),
+		Reason:         "stop again",
+	}); err != nil {
+		t.Fatalf("CancelRun(id3) second key: %v", err)
+	}
+	if got := disp.Cancels(); len(got) != 1 {
+		t.Fatalf("Cancels after idempotent re-cancel = %v, want len 1", got)
+	}
+}
+
+func TestInvariant_StartRun_PartialExecutionTarget_Rejected(t *testing.T) {
+	disp := &recordingDispatcher{}
+	env := startRunTestServerWithDispatcher(t, disp)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	adapter := "claude-code-cli"
+	absRepo := t.TempDir()
+	relRepo := "relative/repo"
+	emptyStr := "   "
+	baseRef := "HEAD"
+
+	cases := []struct {
+		name string
+		req  *architev1.StartRunRequest
+	}{
+		{
+			name: "adapter_without_repo",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-1", ScopeId: "s", Objective: "o", AdapterId: &adapter},
+		},
+		{
+			name: "adapter_and_base_ref_without_repo",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-2", ScopeId: "s", Objective: "o", AdapterId: &adapter, BaseRef: &baseRef},
+		},
+		{
+			name: "repo_without_adapter",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-3", ScopeId: "s", Objective: "o", RepoPath: &absRepo},
+		},
+		{
+			name: "repo_and_base_ref_without_adapter",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-4", ScopeId: "s", Objective: "o", RepoPath: &absRepo, BaseRef: &baseRef},
+		},
+		{
+			name: "relative_repo_path",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-5", ScopeId: "s", Objective: "o", AdapterId: &adapter, RepoPath: &relRepo},
+		},
+		{
+			name: "empty_adapter_id",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-6", ScopeId: "s", Objective: "o", AdapterId: &emptyStr, RepoPath: &absRepo},
+		},
+		{
+			name: "empty_repo_path",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-7", ScopeId: "s", Objective: "o", AdapterId: &adapter, RepoPath: &emptyStr},
+		},
+		{
+			name: "empty_base_ref",
+			req:  &architev1.StartRunRequest{IdempotencyKey: "p-8", ScopeId: "s", Objective: "o", AdapterId: &adapter, RepoPath: &absRepo, BaseRef: &emptyStr},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := env.client.StartRun(ctx, tc.req, grpc.WaitForReady(true))
+			if status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("StartRun(%s) code = %v, want InvalidArgument (err=%v)", tc.name, status.Code(err), err)
+			}
+		})
+	}
+
+	if len(disp.Wakeups()) != 0 {
+		t.Fatalf("rejected StartRun calls triggered Wakeup: %v", disp.Wakeups())
+	}
+	var idempRows int
+	if err := env.db.Reader().QueryRowContext(ctx, "SELECT COUNT(*) FROM rpc_idempotency_keys").Scan(&idempRows); err != nil {
+		t.Fatalf("count idempotency rows: %v", err)
+	}
+	if idempRows != 0 {
+		t.Fatalf("rejected StartRun left %d idempotency rows, want 0", idempRows)
+	}
+}
+
+func TestInvariant_StartRun_BaseRefWithoutTarget_Rejected(t *testing.T) {
+	disp := &recordingDispatcher{}
+	env := startRunTestServerWithDispatcher(t, disp)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	baseRef := "HEAD"
+	_, err := env.client.StartRun(ctx, &architev1.StartRunRequest{
+		IdempotencyKey: "base-only-1",
+		ScopeId:        "repo/x",
+		Objective:      "bad",
+		BaseRef:        &baseRef,
+	}, grpc.WaitForReady(true))
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("StartRun(base_ref only) code = %v, want InvalidArgument (err=%v)", status.Code(err), err)
+	}
+	if len(disp.Wakeups()) != 0 {
+		t.Fatalf("rejected StartRun triggered Wakeup: %v", disp.Wakeups())
+	}
+	var idempRows int
+	if err := env.db.Reader().QueryRowContext(ctx, "SELECT COUNT(*) FROM rpc_idempotency_keys").Scan(&idempRows); err != nil {
+		t.Fatalf("count idempotency rows: %v", err)
+	}
+	if idempRows != 0 {
+		t.Fatalf("rejected StartRun left %d idempotency rows, want 0", idempRows)
+	}
+}

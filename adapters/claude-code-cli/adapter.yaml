@@ -1,0 +1,18 @@
+id: claude-code-cli
+cli_binary: claude
+version_regex: '\d+\.\d+\.\d+'
+argv_template:
+  - "-p"
+  - "{{prompt}}"
+  - "--output-format"
+  - "stream-json"
+  - "--verbose"
+env_allowlist:
+  - PATH
+  - HOME
+  - ANTHROPIC_API_KEY
+stream_parser:
+  event_format: jsonl
+  error_signatures:
+    - "Error:"
+    - "API Error"

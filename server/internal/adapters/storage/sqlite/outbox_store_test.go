@@ -1164,3 +1164,116 @@ func TestOutboxFetchOutcomesAndPurge(t *testing.T) {
 		}
 	})
 }
+
+func TestInvariant_AtomicEmit_StatusAndRunStateConsistent(t *testing.T) {
+	db, store := openOutboxTestStore(t)
+	ctx := context.Background()
+
+	assertRunCols := func(t *testing.T, runID identity.BinaryUUID, wantStatus, wantRunState string) {
+		t.Helper()
+		var gotStatus, gotRunState string
+		if err := db.Reader().QueryRowContext(
+			ctx,
+			"SELECT status, run_state FROM runs WHERE tenant_id = ? AND run_id = ?",
+			identity.SoloLocalTenantUUID,
+			runID,
+		).Scan(&gotStatus, &gotRunState); err != nil {
+			t.Fatalf("query runs status/run_state: %v", err)
+		}
+		if gotStatus != wantStatus || gotRunState != wantRunState {
+			t.Fatalf("runs=(status=%q, run_state=%q), want (%q, %q)", gotStatus, gotRunState, wantStatus, wantRunState)
+		}
+	}
+
+	// Create via Status -> derives matching run_state.
+	run1 := mustUUIDv7(t, 971)
+	if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+		TenantID:  identity.SoloLocalTenantUUID,
+		RunID:     run1,
+		EventType: "run.created",
+		Run:       &ports.RunMutation{Create: true, Status: ports.RunStatusPending},
+	}); err != nil {
+		t.Fatalf("AtomicEmit create pending: %v", err)
+	}
+	assertRunCols(t, run1, "pending", "QUEUED")
+
+	// CAS update pending -> running updates both status and run_state.
+	expPending := ports.RunStatusPending
+	if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+		TenantID:  identity.SoloLocalTenantUUID,
+		RunID:     run1,
+		EventType: "run.started",
+		Run:       &ports.RunMutation{Status: ports.RunStatusRunning, ExpectedStatus: &expPending},
+	}); err != nil {
+		t.Fatalf("AtomicEmit pending->running: %v", err)
+	}
+	assertRunCols(t, run1, "running", "RUNNING")
+
+	// Update via explicit RunState (VERIFYING) derives status='running' and sets run_state='VERIFYING'.
+	expRunning := ports.RunStatusRunning
+	if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+		TenantID:  identity.SoloLocalTenantUUID,
+		RunID:     run1,
+		EventType: "run.verifying",
+		Run:       &ports.RunMutation{RunState: ports.RunStateVerifying, ExpectedStatus: &expRunning},
+	}); err != nil {
+		t.Fatalf("AtomicEmit verifying: %v", err)
+	}
+	assertRunCols(t, run1, "running", "VERIFYING")
+
+	// Terminal update via RunState=FAILED_TERMINAL updates both status='failed' and run_state='FAILED_TERMINAL'.
+	if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+		TenantID:  identity.SoloLocalTenantUUID,
+		RunID:     run1,
+		EventType: "run.failed",
+		Critical:  true,
+		Run:       &ports.RunMutation{RunState: ports.RunStateFailedTerminal, ExpectedStatus: &expRunning},
+	}); err != nil {
+		t.Fatalf("AtomicEmit failed_terminal: %v", err)
+	}
+	assertRunCols(t, run1, "failed", "FAILED_TERMINAL")
+
+	// Summary agrees with both columns.
+	sum, err := store.GetRunSummary(ctx, identity.SoloLocalTenantUUID, run1)
+	if err != nil {
+		t.Fatalf("GetRunSummary: %v", err)
+	}
+	if sum.State != ports.RunStateFailedTerminal {
+		t.Fatalf("GetRunSummary.State = %q, want FAILED_TERMINAL", sum.State)
+	}
+
+	// Mismatched Status + RunState is rejected fail-closed.
+	if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+		TenantID:  identity.SoloLocalTenantUUID,
+		RunID:     run1,
+		EventType: "run.mismatch",
+		Run:       &ports.RunMutation{Status: ports.RunStatusCompleted, RunState: ports.RunStateCancelled},
+	}); !errors.Is(err, ports.ErrInvalidInput) {
+		t.Fatalf("mismatched status/run_state err = %v, want ErrInvalidInput", err)
+	}
+
+	// Mid-TX rollback restores both status and run_state atomically.
+	run2 := mustUUIDv7(t, 972)
+	if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+		TenantID:  identity.SoloLocalTenantUUID,
+		RunID:     run2,
+		EventType: "run.created",
+		Run:       &ports.RunMutation{Create: true, RunState: ports.RunStateQueued},
+	}); err != nil {
+		t.Fatalf("AtomicEmit create run2: %v", err)
+	}
+	assertRunCols(t, run2, "pending", "QUEUED")
+
+	sentinel := errors.New("abort mid-tx")
+	store.SetAfterEmitHook(func(context.Context, *sql.Tx) error { return sentinel })
+	defer store.SetAfterEmitHook(nil)
+	if _, err := store.AtomicEmit(ctx, ports.AtomicEmitParams{
+		TenantID:  identity.SoloLocalTenantUUID,
+		RunID:     run2,
+		EventType: "run.completed",
+		Run:       &ports.RunMutation{Status: ports.RunStatusCompleted, ExpectedStatus: &expPending},
+	}); !errors.Is(err, sentinel) {
+		t.Fatalf("expected sentinel error, got %v", err)
+	}
+	assertRunCols(t, run2, "pending", "QUEUED")
+}

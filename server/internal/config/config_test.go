@@ -390,3 +390,94 @@ func TestLoadOutboxDefaultsAndEnvOverrides(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadRunnerDefaultsAndEnvOverrides(t *testing.T) {
+	t.Run("defaults_and_data_dir_derivation", func(t *testing.T) {
+		dataDir := filepath.Join(t.TempDir(), "data")
+		t.Setenv("ARCHITE_DATA_DIR", dataDir)
+		for _, k := range []string{
+			"ARCHITE_ADAPTERS_DIR",
+			"ARCHITE_WORKSPACES_ROOT",
+			"ARCHITE_LOGS_DIR",
+			"ARCHITE_WORKTREE_TIMEOUT",
+			"ARCHITE_RUNNER_GRACE_TIMEOUT",
+			"ARCHITE_STREAM_SEND_TIMEOUT",
+			"ARCHITE_LOG_FLUSH_INTERVAL",
+			"ARCHITE_LOG_RETENTION",
+		} {
+			t.Setenv(k, "")
+		}
+
+		cfg := Load("dev")
+		if cfg.Runner.AdaptersDir != "" {
+			t.Fatalf("AdaptersDir = %q, want empty", cfg.Runner.AdaptersDir)
+		}
+		if cfg.Runner.WorkspacesRoot != filepath.Join(dataDir, "workspaces") {
+			t.Fatalf("WorkspacesRoot = %q, want %q", cfg.Runner.WorkspacesRoot, filepath.Join(dataDir, "workspaces"))
+		}
+		if cfg.Runner.LogsDir != filepath.Join(dataDir, "logs") {
+			t.Fatalf("LogsDir = %q, want %q", cfg.Runner.LogsDir, filepath.Join(dataDir, "logs"))
+		}
+		if cfg.Runner.WorktreeTimeout != DefaultWorktreeTimeout {
+			t.Fatalf("WorktreeTimeout = %v, want %v", cfg.Runner.WorktreeTimeout, DefaultWorktreeTimeout)
+		}
+		if cfg.Runner.GraceTimeout != DefaultRunnerGraceTimeout {
+			t.Fatalf("GraceTimeout = %v, want %v", cfg.Runner.GraceTimeout, DefaultRunnerGraceTimeout)
+		}
+		if cfg.Runner.StreamSendTimeout != DefaultStreamSendTimeout {
+			t.Fatalf("StreamSendTimeout = %v, want %v", cfg.Runner.StreamSendTimeout, DefaultStreamSendTimeout)
+		}
+		if cfg.Runner.LogFlushInterval != DefaultLogFlushInterval {
+			t.Fatalf("LogFlushInterval = %v, want %v", cfg.Runner.LogFlushInterval, DefaultLogFlushInterval)
+		}
+		if cfg.Runner.MaxLogChunkBytes != DefaultMaxLogChunkBytes {
+			t.Fatalf("MaxLogChunkBytes = %d, want %d", cfg.Runner.MaxLogChunkBytes, DefaultMaxLogChunkBytes)
+		}
+		if cfg.Runner.LogRetention != DefaultLogRetention {
+			t.Fatalf("LogRetention = %v, want %v", cfg.Runner.LogRetention, DefaultLogRetention)
+		}
+	})
+
+	t.Run("env_overrides", func(t *testing.T) {
+		adaptersDir := filepath.Join(t.TempDir(), "adapters")
+		wsRoot := filepath.Join(t.TempDir(), "ws")
+		logsDir := filepath.Join(t.TempDir(), "logs")
+		t.Setenv("ARCHITE_ADAPTERS_DIR", "  "+adaptersDir+"  ")
+		t.Setenv("ARCHITE_WORKSPACES_ROOT", wsRoot)
+		t.Setenv("ARCHITE_LOGS_DIR", logsDir)
+		t.Setenv("ARCHITE_WORKTREE_TIMEOUT", "45s")
+		t.Setenv("ARCHITE_RUNNER_GRACE_TIMEOUT", "9s")
+		t.Setenv("ARCHITE_STREAM_SEND_TIMEOUT", "7s")
+		t.Setenv("ARCHITE_LOG_FLUSH_INTERVAL", "250ms")
+		t.Setenv("ARCHITE_LOG_RETENTION", "48h")
+
+		cfg := Load("dev")
+		if cfg.Runner.AdaptersDir != adaptersDir {
+			t.Fatalf("AdaptersDir = %q, want %q", cfg.Runner.AdaptersDir, adaptersDir)
+		}
+		if cfg.Runner.WorkspacesRoot != wsRoot {
+			t.Fatalf("WorkspacesRoot = %q, want %q", cfg.Runner.WorkspacesRoot, wsRoot)
+		}
+		if cfg.Runner.LogsDir != logsDir {
+			t.Fatalf("LogsDir = %q, want %q", cfg.Runner.LogsDir, logsDir)
+		}
+		if cfg.Runner.WorktreeTimeout != 45*time.Second ||
+			cfg.Runner.GraceTimeout != 9*time.Second ||
+			cfg.Runner.StreamSendTimeout != 7*time.Second ||
+			cfg.Runner.LogFlushInterval != 250*time.Millisecond ||
+			cfg.Runner.LogRetention != 48*time.Hour {
+			t.Fatalf("unexpected Runner durations: %+v", cfg.Runner)
+		}
+	})
+
+	t.Run("default_constructors_have_positive_limits", func(t *testing.T) {
+		outbox := DefaultOutboxConfig()
+		if outbox.PollInterval <= 0 || outbox.PurgeInterval <= 0 || outbox.MaxPending <= 0 || outbox.BatchSize <= 0 || outbox.EventBusBufferSize <= 0 {
+			t.Fatalf("DefaultOutboxConfig has non-positive limits: %+v", outbox)
+		}
+		runner := DefaultRunnerConfig()
+		if runner.WorktreeTimeout <= 0 || runner.GraceTimeout <= 0 || runner.StreamSendTimeout <= 0 || runner.LogFlushInterval <= 0 || runner.MaxLogChunkBytes <= 0 || runner.LogRetention <= 0 {
+			t.Fatalf("DefaultRunnerConfig has non-positive limits: %+v", runner)
+		}
+	})
+}

@@ -128,6 +128,70 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (CreateRun
 	return i, err
 }
 
+const createRunWithState = `-- name: CreateRunWithState :one
+INSERT INTO runs (
+    tenant_id,
+    run_id,
+    status,
+    run_state,
+    next_run_seq,
+    created_at_us,
+    updated_at_us
+) VALUES (
+    ?1,
+    ?2,
+    ?3,
+    ?4,
+    ?5,
+    ?6,
+    ?7
+)
+RETURNING tenant_id, run_id, status, run_state, next_run_seq, created_at_us, updated_at_us
+`
+
+type CreateRunWithStateParams struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	RunState    string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+type CreateRunWithStateRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	RunState    string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) CreateRunWithState(ctx context.Context, arg CreateRunWithStateParams) (CreateRunWithStateRow, error) {
+	row := q.db.QueryRowContext(ctx, createRunWithState,
+		arg.TenantID,
+		arg.RunID,
+		arg.Status,
+		arg.RunState,
+		arg.NextRunSeq,
+		arg.CreatedAtUs,
+		arg.UpdatedAtUs,
+	)
+	var i CreateRunWithStateRow
+	err := row.Scan(
+		&i.TenantID,
+		&i.RunID,
+		&i.Status,
+		&i.RunState,
+		&i.NextRunSeq,
+		&i.CreatedAtUs,
+		&i.UpdatedAtUs,
+	)
+	return i, err
+}
+
 const getRun = `-- name: GetRun :one
 SELECT tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us
 FROM runs
@@ -459,6 +523,107 @@ func (q *Queries) UpdateRunStatus(ctx context.Context, arg UpdateRunStatusParams
 		&i.TenantID,
 		&i.RunID,
 		&i.Status,
+		&i.NextRunSeq,
+		&i.CreatedAtUs,
+		&i.UpdatedAtUs,
+	)
+	return i, err
+}
+
+const updateRunStatusAndState = `-- name: UpdateRunStatusAndState :one
+UPDATE runs
+SET status = ?1,
+    run_state = ?2,
+    updated_at_us = ?3
+WHERE tenant_id = ?4
+  AND run_id = ?5
+RETURNING tenant_id, run_id, status, run_state, next_run_seq, created_at_us, updated_at_us
+`
+
+type UpdateRunStatusAndStateParams struct {
+	Status      string
+	RunState    string
+	UpdatedAtUs int64
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+}
+
+type UpdateRunStatusAndStateRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	RunState    string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) UpdateRunStatusAndState(ctx context.Context, arg UpdateRunStatusAndStateParams) (UpdateRunStatusAndStateRow, error) {
+	row := q.db.QueryRowContext(ctx, updateRunStatusAndState,
+		arg.Status,
+		arg.RunState,
+		arg.UpdatedAtUs,
+		arg.TenantID,
+		arg.RunID,
+	)
+	var i UpdateRunStatusAndStateRow
+	err := row.Scan(
+		&i.TenantID,
+		&i.RunID,
+		&i.Status,
+		&i.RunState,
+		&i.NextRunSeq,
+		&i.CreatedAtUs,
+		&i.UpdatedAtUs,
+	)
+	return i, err
+}
+
+const updateRunStatusAndStateIfExpected = `-- name: UpdateRunStatusAndStateIfExpected :one
+UPDATE runs
+SET status = ?1,
+    run_state = ?2,
+    updated_at_us = ?3
+WHERE tenant_id = ?4
+  AND run_id = ?5
+  AND status = ?6
+RETURNING tenant_id, run_id, status, run_state, next_run_seq, created_at_us, updated_at_us
+`
+
+type UpdateRunStatusAndStateIfExpectedParams struct {
+	Status         string
+	RunState       string
+	UpdatedAtUs    int64
+	TenantID       identity.TenantID
+	RunID          identity.BinaryUUID
+	ExpectedStatus string
+}
+
+type UpdateRunStatusAndStateIfExpectedRow struct {
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+	Status      string
+	RunState    string
+	NextRunSeq  int64
+	CreatedAtUs int64
+	UpdatedAtUs int64
+}
+
+func (q *Queries) UpdateRunStatusAndStateIfExpected(ctx context.Context, arg UpdateRunStatusAndStateIfExpectedParams) (UpdateRunStatusAndStateIfExpectedRow, error) {
+	row := q.db.QueryRowContext(ctx, updateRunStatusAndStateIfExpected,
+		arg.Status,
+		arg.RunState,
+		arg.UpdatedAtUs,
+		arg.TenantID,
+		arg.RunID,
+		arg.ExpectedStatus,
+	)
+	var i UpdateRunStatusAndStateIfExpectedRow
+	err := row.Scan(
+		&i.TenantID,
+		&i.RunID,
+		&i.Status,
+		&i.RunState,
 		&i.NextRunSeq,
 		&i.CreatedAtUs,
 		&i.UpdatedAtUs,

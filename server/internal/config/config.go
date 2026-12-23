@@ -23,6 +23,13 @@ const (
 	DefaultOutboxRetryBase          = 100 * time.Millisecond
 	DefaultOutboxRetryMax           = 30 * time.Second
 	DefaultEventBusBufferSize       = 64
+
+	DefaultWorktreeTimeout    = 30 * time.Second
+	DefaultRunnerGraceTimeout = 5 * time.Second
+	DefaultStreamSendTimeout  = 5 * time.Second
+	DefaultLogFlushInterval   = 100 * time.Millisecond
+	DefaultMaxLogChunkBytes   = ports.MaxLogChunkBytes
+	DefaultLogRetention       = 7 * 24 * time.Hour
 )
 
 type OutboxConfig struct {
@@ -37,6 +44,18 @@ type OutboxConfig struct {
 	EventBusBufferSize        int
 }
 
+type RunnerConfig struct {
+	AdaptersDir       string
+	WorkspacesRoot    string
+	LogsDir           string
+	WorktreeTimeout   time.Duration
+	GraceTimeout      time.Duration
+	StreamSendTimeout time.Duration
+	LogFlushInterval  time.Duration
+	MaxLogChunkBytes  int
+	LogRetention      time.Duration
+}
+
 type Config struct {
 	Version         string
 	SocketPath      string
@@ -46,6 +65,32 @@ type Config struct {
 	LogLevel        slog.Level
 	LogFormat       string
 	Outbox          OutboxConfig
+	Runner          RunnerConfig
+}
+
+func DefaultOutboxConfig() OutboxConfig {
+	return OutboxConfig{
+		PollInterval:              DefaultOutboxPollInterval,
+		PurgeInterval:             DefaultOutboxPurgeInterval,
+		OutboxDispatchedRetention: DefaultOutboxDispatchedRetention,
+		ReplayRetention:           DefaultReplayRetention,
+		MaxPending:                DefaultOutboxMaxPending,
+		BatchSize:                 DefaultOutboxBatchSize,
+		RetryBase:                 DefaultOutboxRetryBase,
+		RetryMax:                  DefaultOutboxRetryMax,
+		EventBusBufferSize:        DefaultEventBusBufferSize,
+	}
+}
+
+func DefaultRunnerConfig() RunnerConfig {
+	return RunnerConfig{
+		WorktreeTimeout:   DefaultWorktreeTimeout,
+		GraceTimeout:      DefaultRunnerGraceTimeout,
+		StreamSendTimeout: DefaultStreamSendTimeout,
+		LogFlushInterval:  DefaultLogFlushInterval,
+		MaxLogChunkBytes:  DefaultMaxLogChunkBytes,
+		LogRetention:      DefaultLogRetention,
+	}
 }
 
 func Load(version string) Config {
@@ -59,21 +104,42 @@ func Load(version string) Config {
 		LogLevel:        parseLogLevel(os.Getenv("ARCHITE_LOG_LEVEL")),
 		LogFormat:       parseLogFormat(os.Getenv("ARCHITE_LOG")),
 		Outbox:          loadOutboxConfig(),
+		Runner:          loadRunnerConfig(dataDir),
 	}
 }
 
 func loadOutboxConfig() OutboxConfig {
-	return OutboxConfig{
-		PollInterval:              parseDurationEnv("ARCHITE_OUTBOX_POLL_INTERVAL", DefaultOutboxPollInterval),
-		PurgeInterval:             parseDurationEnv("ARCHITE_PURGE_INTERVAL", DefaultOutboxPurgeInterval),
-		OutboxDispatchedRetention: parseDurationEnv("ARCHITE_OUTBOX_DISPATCHED_RETENTION", DefaultOutboxDispatchedRetention),
-		ReplayRetention:           parseDurationEnv("ARCHITE_REPLAY_RETENTION", DefaultReplayRetention),
-		MaxPending:                parseInt64Env("ARCHITE_OUTBOX_MAX_PENDING", DefaultOutboxMaxPending),
-		BatchSize:                 DefaultOutboxBatchSize,
-		RetryBase:                 DefaultOutboxRetryBase,
-		RetryMax:                  DefaultOutboxRetryMax,
-		EventBusBufferSize:        parseIntEnv("ARCHITE_EVENTBUS_BUFFER_SIZE", DefaultEventBusBufferSize),
+	cfg := DefaultOutboxConfig()
+	cfg.PollInterval = parseDurationEnv("ARCHITE_OUTBOX_POLL_INTERVAL", cfg.PollInterval)
+	cfg.PurgeInterval = parseDurationEnv("ARCHITE_PURGE_INTERVAL", cfg.PurgeInterval)
+	cfg.OutboxDispatchedRetention = parseDurationEnv("ARCHITE_OUTBOX_DISPATCHED_RETENTION", cfg.OutboxDispatchedRetention)
+	cfg.ReplayRetention = parseDurationEnv("ARCHITE_REPLAY_RETENTION", cfg.ReplayRetention)
+	cfg.MaxPending = parseInt64Env("ARCHITE_OUTBOX_MAX_PENDING", cfg.MaxPending)
+	cfg.EventBusBufferSize = parseIntEnv("ARCHITE_EVENTBUS_BUFFER_SIZE", cfg.EventBusBufferSize)
+	return cfg
+}
+
+func loadRunnerConfig(dataDir string) RunnerConfig {
+	cfg := DefaultRunnerConfig()
+	cfg.AdaptersDir = strings.TrimSpace(os.Getenv("ARCHITE_ADAPTERS_DIR"))
+	cfg.WorkspacesRoot = defaultSubdirOrEnv("ARCHITE_WORKSPACES_ROOT", dataDir, "workspaces")
+	cfg.LogsDir = defaultSubdirOrEnv("ARCHITE_LOGS_DIR", dataDir, "logs")
+	cfg.WorktreeTimeout = parseDurationEnv("ARCHITE_WORKTREE_TIMEOUT", cfg.WorktreeTimeout)
+	cfg.GraceTimeout = parseDurationEnv("ARCHITE_RUNNER_GRACE_TIMEOUT", cfg.GraceTimeout)
+	cfg.StreamSendTimeout = parseDurationEnv("ARCHITE_STREAM_SEND_TIMEOUT", cfg.StreamSendTimeout)
+	cfg.LogFlushInterval = parseDurationEnv("ARCHITE_LOG_FLUSH_INTERVAL", cfg.LogFlushInterval)
+	cfg.LogRetention = parseDurationEnv("ARCHITE_LOG_RETENTION", cfg.LogRetention)
+	return cfg
+}
+
+func defaultSubdirOrEnv(envKey, dataDir, sub string) string {
+	if p := strings.TrimSpace(os.Getenv(envKey)); p != "" {
+		return p
 	}
+	if dataDir == "" {
+		return ""
+	}
+	return filepath.Join(dataDir, sub)
 }
 
 func parseDurationEnv(key string, fallback time.Duration) time.Duration {

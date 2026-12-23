@@ -5,8 +5,38 @@
 package sqlcgen
 
 import (
+	"database/sql"
+
 	identity "github.com/archite-os/archite/server/internal/domain/identity"
 )
+
+type Attempt struct {
+	TenantID     identity.TenantID
+	RunID        identity.BinaryUUID
+	NodeID       identity.BinaryUUID
+	AttemptID    identity.BinaryUUID
+	State        string
+	WorktreePath string
+	ExitCode     sql.NullInt64
+	StartedAtUs  int64
+	EndedAtUs    int64
+}
+
+type LogChunk struct {
+	TenantID        identity.TenantID
+	RunID           identity.BinaryUUID
+	NodeID          identity.BinaryUUID
+	AttemptID       identity.BinaryUUID
+	LogSeq          int64
+	RunSeq          int64
+	Stream          string
+	RawLen          int64
+	SegmentRelPath  string
+	ByteOffset      int64
+	CompressedLen   int64
+	CreatedAtUs     int64
+	RetainedUntilUs int64
+}
 
 type Node struct {
 	TenantID          identity.TenantID
@@ -17,6 +47,7 @@ type Node struct {
 	InfraRetries      int64
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
+	Kind              string
 }
 
 type OutboxEvent struct {
@@ -59,6 +90,11 @@ type Run struct {
 	Objective         string
 	EffectiveTier     int64
 	RunState          string
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
+	NextLogSeq        int64
 }
 
 type RunEventsReplay struct {

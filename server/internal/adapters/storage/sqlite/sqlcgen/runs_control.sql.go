@@ -11,6 +11,31 @@ import (
 	identity "github.com/archite-os/archite/server/internal/domain/identity"
 )
 
+const allocNextLogSeq = `-- name: AllocNextLogSeq :one
+UPDATE runs
+SET next_log_seq = next_log_seq + 1
+WHERE tenant_id = ?1
+  AND run_id = ?2
+RETURNING next_log_seq, next_run_seq
+`
+
+type AllocNextLogSeqParams struct {
+	TenantID identity.TenantID
+	RunID    identity.BinaryUUID
+}
+
+type AllocNextLogSeqRow struct {
+	NextLogSeq int64
+	NextRunSeq int64
+}
+
+func (q *Queries) AllocNextLogSeq(ctx context.Context, arg AllocNextLogSeqParams) (AllocNextLogSeqRow, error) {
+	row := q.db.QueryRowContext(ctx, allocNextLogSeq, arg.TenantID, arg.RunID)
+	var i AllocNextLogSeqRow
+	err := row.Scan(&i.NextLogSeq, &i.NextRunSeq)
+	return i, err
+}
+
 const cancelRunTransition = `-- name: CancelRunTransition :one
 UPDATE runs
 SET status = 'cancelled',
@@ -19,7 +44,7 @@ SET status = 'cancelled',
     updated_at_us = ?1
 WHERE tenant_id = ?2
   AND run_id = ?3
-RETURNING tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, created_at_us, updated_at_us
+RETURNING tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, adapter_id, repo_path, base_ref, base_sha, created_at_us, updated_at_us
 `
 
 type CancelRunTransitionParams struct {
@@ -38,6 +63,10 @@ type CancelRunTransitionRow struct {
 	EffectiveTier     int64
 	NextRunSeq        int64
 	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
 }
@@ -55,6 +84,10 @@ func (q *Queries) CancelRunTransition(ctx context.Context, arg CancelRunTransiti
 		&i.EffectiveTier,
 		&i.NextRunSeq,
 		&i.MinRetainedRunSeq,
+		&i.AdapterID,
+		&i.RepoPath,
+		&i.BaseRef,
+		&i.BaseSha,
 		&i.CreatedAtUs,
 		&i.UpdatedAtUs,
 	)
@@ -70,6 +103,9 @@ INSERT INTO runs (
     scope_id,
     objective,
     effective_tier,
+    adapter_id,
+    repo_path,
+    base_ref,
     next_run_seq,
     min_retained_run_seq,
     created_at_us,
@@ -82,12 +118,15 @@ INSERT INTO runs (
     ?3,
     ?4,
     ?5,
+    ?6,
+    ?7,
+    ?8,
     2,
     1,
-    ?6,
-    ?7
+    ?9,
+    ?10
 )
-RETURNING tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, created_at_us, updated_at_us
+RETURNING tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, adapter_id, repo_path, base_ref, base_sha, created_at_us, updated_at_us
 `
 
 type CreateRunSummaryParams struct {
@@ -96,6 +135,9 @@ type CreateRunSummaryParams struct {
 	ScopeID       string
 	Objective     string
 	EffectiveTier int64
+	AdapterID     string
+	RepoPath      string
+	BaseRef       string
 	CreatedAtUs   int64
 	UpdatedAtUs   int64
 }
@@ -110,6 +152,10 @@ type CreateRunSummaryRow struct {
 	EffectiveTier     int64
 	NextRunSeq        int64
 	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
 }
@@ -121,6 +167,9 @@ func (q *Queries) CreateRunSummary(ctx context.Context, arg CreateRunSummaryPara
 		arg.ScopeID,
 		arg.Objective,
 		arg.EffectiveTier,
+		arg.AdapterID,
+		arg.RepoPath,
+		arg.BaseRef,
 		arg.CreatedAtUs,
 		arg.UpdatedAtUs,
 	)
@@ -135,6 +184,10 @@ func (q *Queries) CreateRunSummary(ctx context.Context, arg CreateRunSummaryPara
 		&i.EffectiveTier,
 		&i.NextRunSeq,
 		&i.MinRetainedRunSeq,
+		&i.AdapterID,
+		&i.RepoPath,
+		&i.BaseRef,
+		&i.BaseSha,
 		&i.CreatedAtUs,
 		&i.UpdatedAtUs,
 	)
@@ -142,7 +195,7 @@ func (q *Queries) CreateRunSummary(ctx context.Context, arg CreateRunSummaryPara
 }
 
 const getRunSummary = `-- name: GetRunSummary :one
-SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, created_at_us, updated_at_us
+SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, adapter_id, repo_path, base_ref, base_sha, created_at_us, updated_at_us
 FROM runs
 WHERE tenant_id = ?1
   AND run_id = ?2
@@ -163,6 +216,10 @@ type GetRunSummaryRow struct {
 	EffectiveTier     int64
 	NextRunSeq        int64
 	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
 }
@@ -180,14 +237,149 @@ func (q *Queries) GetRunSummary(ctx context.Context, arg GetRunSummaryParams) (G
 		&i.EffectiveTier,
 		&i.NextRunSeq,
 		&i.MinRetainedRunSeq,
+		&i.AdapterID,
+		&i.RepoPath,
+		&i.BaseRef,
+		&i.BaseSha,
 		&i.CreatedAtUs,
 		&i.UpdatedAtUs,
 	)
 	return i, err
 }
 
+const listOrphanedRunningRuns = `-- name: ListOrphanedRunningRuns :many
+SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, adapter_id, repo_path, base_ref, base_sha, created_at_us, updated_at_us
+FROM runs
+WHERE run_state IN ('RUNNING', 'PLANNING', 'VERIFYING', 'INTEGRATING')
+   OR (run_state = '' AND status = 'running')
+ORDER BY created_at_us ASC, run_id ASC
+`
+
+type ListOrphanedRunningRunsRow struct {
+	TenantID          identity.TenantID
+	RunID             identity.BinaryUUID
+	ScopeID           string
+	Objective         string
+	Status            string
+	RunState          string
+	EffectiveTier     int64
+	NextRunSeq        int64
+	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
+	CreatedAtUs       int64
+	UpdatedAtUs       int64
+}
+
+func (q *Queries) ListOrphanedRunningRuns(ctx context.Context) ([]ListOrphanedRunningRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOrphanedRunningRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrphanedRunningRunsRow
+	for rows.Next() {
+		var i ListOrphanedRunningRunsRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.RunID,
+			&i.ScopeID,
+			&i.Objective,
+			&i.Status,
+			&i.RunState,
+			&i.EffectiveTier,
+			&i.NextRunSeq,
+			&i.MinRetainedRunSeq,
+			&i.AdapterID,
+			&i.RepoPath,
+			&i.BaseRef,
+			&i.BaseSha,
+			&i.CreatedAtUs,
+			&i.UpdatedAtUs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQueuedDispatchableRuns = `-- name: ListQueuedDispatchableRuns :many
+SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, adapter_id, repo_path, base_ref, base_sha, created_at_us, updated_at_us
+FROM runs
+WHERE adapter_id != ''
+  AND repo_path != ''
+  AND (run_state = 'QUEUED' OR (run_state = '' AND status = 'pending'))
+ORDER BY created_at_us ASC, run_id ASC
+`
+
+type ListQueuedDispatchableRunsRow struct {
+	TenantID          identity.TenantID
+	RunID             identity.BinaryUUID
+	ScopeID           string
+	Objective         string
+	Status            string
+	RunState          string
+	EffectiveTier     int64
+	NextRunSeq        int64
+	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
+	CreatedAtUs       int64
+	UpdatedAtUs       int64
+}
+
+func (q *Queries) ListQueuedDispatchableRuns(ctx context.Context) ([]ListQueuedDispatchableRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listQueuedDispatchableRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListQueuedDispatchableRunsRow
+	for rows.Next() {
+		var i ListQueuedDispatchableRunsRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.RunID,
+			&i.ScopeID,
+			&i.Objective,
+			&i.Status,
+			&i.RunState,
+			&i.EffectiveTier,
+			&i.NextRunSeq,
+			&i.MinRetainedRunSeq,
+			&i.AdapterID,
+			&i.RepoPath,
+			&i.BaseRef,
+			&i.BaseSha,
+			&i.CreatedAtUs,
+			&i.UpdatedAtUs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunsSummaryAfterCursor = `-- name: ListRunsSummaryAfterCursor :many
-SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, created_at_us, updated_at_us
+SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, adapter_id, repo_path, base_ref, base_sha, created_at_us, updated_at_us
 FROM runs
 WHERE tenant_id = ?1
   AND (CAST(?2 AS INTEGER) = 0 OR effective_tier = CAST(?3 AS INTEGER))
@@ -236,6 +428,10 @@ type ListRunsSummaryAfterCursorRow struct {
 	EffectiveTier     int64
 	NextRunSeq        int64
 	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
 }
@@ -270,6 +466,10 @@ func (q *Queries) ListRunsSummaryAfterCursor(ctx context.Context, arg ListRunsSu
 			&i.EffectiveTier,
 			&i.NextRunSeq,
 			&i.MinRetainedRunSeq,
+			&i.AdapterID,
+			&i.RepoPath,
+			&i.BaseRef,
+			&i.BaseSha,
 			&i.CreatedAtUs,
 			&i.UpdatedAtUs,
 		); err != nil {
@@ -287,7 +487,7 @@ func (q *Queries) ListRunsSummaryAfterCursor(ctx context.Context, arg ListRunsSu
 }
 
 const listRunsSummaryFirstPage = `-- name: ListRunsSummaryFirstPage :many
-SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, created_at_us, updated_at_us
+SELECT tenant_id, run_id, scope_id, objective, status, run_state, effective_tier, next_run_seq, min_retained_run_seq, adapter_id, repo_path, base_ref, base_sha, created_at_us, updated_at_us
 FROM runs
 WHERE tenant_id = ?1
   AND (CAST(?2 AS INTEGER) = 0 OR effective_tier = CAST(?3 AS INTEGER))
@@ -330,6 +530,10 @@ type ListRunsSummaryFirstPageRow struct {
 	EffectiveTier     int64
 	NextRunSeq        int64
 	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSha           string
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
 }
@@ -362,6 +566,10 @@ func (q *Queries) ListRunsSummaryFirstPage(ctx context.Context, arg ListRunsSumm
 			&i.EffectiveTier,
 			&i.NextRunSeq,
 			&i.MinRetainedRunSeq,
+			&i.AdapterID,
+			&i.RepoPath,
+			&i.BaseRef,
+			&i.BaseSha,
 			&i.CreatedAtUs,
 			&i.UpdatedAtUs,
 		); err != nil {
@@ -376,4 +584,32 @@ func (q *Queries) ListRunsSummaryFirstPage(ctx context.Context, arg ListRunsSumm
 		return nil, err
 	}
 	return items, nil
+}
+
+const setRunBaseSHA = `-- name: SetRunBaseSHA :execrows
+UPDATE runs
+SET base_sha = ?1,
+    updated_at_us = ?2
+WHERE tenant_id = ?3
+  AND run_id = ?4
+`
+
+type SetRunBaseSHAParams struct {
+	BaseSha     string
+	UpdatedAtUs int64
+	TenantID    identity.TenantID
+	RunID       identity.BinaryUUID
+}
+
+func (q *Queries) SetRunBaseSHA(ctx context.Context, arg SetRunBaseSHAParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRunBaseSHA,
+		arg.BaseSha,
+		arg.UpdatedAtUs,
+		arg.TenantID,
+		arg.RunID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

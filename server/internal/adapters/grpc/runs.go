@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ func (s *architeuthisServer) StartRun(ctx context.Context, req *architev1.StartR
 	}
 
 	effectiveTier := architev1.ExecutionTier_EXECUTION_TIER_STANDARD
+	var adapterID, repoPath, baseRef string
 	return ExecuteIdempotent(
 		ctx,
 		s.idempExec,
@@ -51,6 +53,34 @@ func (s *architeuthisServer) StartRun(ctx context.Context, req *architev1.StartR
 				effectiveTier = architev1.ExecutionTier_EXECUTION_TIER_STANDARD
 			default:
 				return status.Error(codes.InvalidArgument, "unsupported requested_tier")
+			}
+
+			if req.AdapterId != nil && strings.TrimSpace(*req.AdapterId) == "" {
+				return status.Error(codes.InvalidArgument, "adapter_id must not be empty when set")
+			}
+			if req.RepoPath != nil && strings.TrimSpace(*req.RepoPath) == "" {
+				return status.Error(codes.InvalidArgument, "repo_path must not be empty when set")
+			}
+			if req.BaseRef != nil && strings.TrimSpace(*req.BaseRef) == "" {
+				return status.Error(codes.InvalidArgument, "base_ref must not be empty when set")
+			}
+			if req.BaseRef != nil && (req.AdapterId == nil || req.RepoPath == nil) {
+				return status.Error(codes.InvalidArgument, "base_ref requires both adapter_id and repo_path")
+			}
+			if (req.AdapterId != nil) != (req.RepoPath != nil) {
+				return status.Error(codes.InvalidArgument, "adapter_id and repo_path must be set together")
+			}
+			if req.AdapterId != nil && req.RepoPath != nil {
+				adapterID = strings.TrimSpace(*req.AdapterId)
+				repoPath = strings.TrimSpace(*req.RepoPath)
+				if !filepath.IsAbs(repoPath) || strings.ContainsRune(repoPath, 0) {
+					return status.Error(codes.InvalidArgument, "repo_path must be an absolute path")
+				}
+				if req.BaseRef != nil {
+					baseRef = strings.TrimSpace(*req.BaseRef)
+				} else {
+					baseRef = "HEAD"
+				}
 			}
 			return nil
 		},
@@ -100,6 +130,9 @@ func (s *architeuthisServer) StartRun(ctx context.Context, req *architev1.StartR
 				ScopeID:          req.GetScopeId(),
 				Objective:        req.GetObjective(),
 				EffectiveTier:    ports.ExecutionTier(effectiveTier),
+				AdapterID:        adapterID,
+				RepoPath:         repoPath,
+				BaseRef:          baseRef,
 				OccurredAtUs:     nowUs,
 				ReplayRetention:  s.replayRetention,
 				MaxOutboxPending: s.maxOutboxPending,
@@ -108,12 +141,19 @@ func (s *architeuthisServer) StartRun(ctx context.Context, req *architev1.StartR
 				return nil, nil, mapRunStoreError(err)
 			}
 
+			postCommit := func() {
+				s.notifyOutbox()
+				if adapterID != "" && repoPath != "" && s.runDispatcher != nil {
+					s.runDispatcher.Wakeup(runID)
+				}
+			}
+
 			return &architev1.StartRunResponse{
 				RunId:           runID.String(),
 				State:           architev1.RunState_RUN_STATE_QUEUED,
 				EffectiveTier:   effectiveTier,
 				CreatedAtRunSeq: 1,
-			}, s.notifyOutbox, nil
+			}, postCommit, nil
 		},
 	)
 }
@@ -287,7 +327,12 @@ func (s *architeuthisServer) CancelRun(ctx context.Context, req *architev1.Cance
 
 			var postCommit func()
 			if res.EventEmitted {
-				postCommit = s.notifyOutbox
+				postCommit = func() {
+					s.notifyOutbox()
+					if s.runDispatcher != nil {
+						s.runDispatcher.CancelActive(runID)
+					}
+				}
 			}
 
 			return &architev1.CancelRunResponse{

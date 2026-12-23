@@ -540,20 +540,20 @@ func validateAtomicEmitParams(params ports.AtomicEmitParams) error {
 			if params.Run.ExpectedStatus != nil {
 				return fmt.Errorf("%w: cannot combine run.create with run.expected_status", ports.ErrInvalidInput)
 			}
-			if params.Run.Status != "" && !params.Run.Status.Valid() {
-				return fmt.Errorf("%w: invalid run status %q", ports.ErrInvalidInput, params.Run.Status)
+			if _, _, err := resolveRunMutationStates(params.Run, true); err != nil {
+				return err
 			}
 		} else {
-			if params.Run.Status != "" && !params.Run.Status.Valid() {
-				return fmt.Errorf("%w: invalid run status %q", ports.ErrInvalidInput, params.Run.Status)
-			}
 			if params.Run.ExpectedStatus != nil {
 				if !params.Run.ExpectedStatus.Valid() {
 					return fmt.Errorf("%w: invalid expected run status %q", ports.ErrInvalidInput, *params.Run.ExpectedStatus)
 				}
-				if params.Run.Status == "" {
+				if params.Run.Status == "" && params.Run.RunState == "" {
 					return fmt.Errorf("%w: run.status required when run.expected_status is set", ports.ErrInvalidInput)
 				}
+			}
+			if _, _, err := resolveRunMutationStates(params.Run, false); err != nil {
+				return err
 			}
 		}
 	}
@@ -579,15 +579,16 @@ func applyRunMutation(
 	mut *ports.RunMutation,
 	ts int64,
 ) error {
+	status, runState, err := resolveRunMutationStates(mut, mut.Create)
+	if err != nil {
+		return err
+	}
 	if mut.Create {
-		status := mut.Status
-		if status == "" {
-			status = ports.RunStatusPending
-		}
-		if _, err := q.CreateRun(ctx, sqlcgen.CreateRunParams{
+		if _, err := q.CreateRunWithState(ctx, sqlcgen.CreateRunWithStateParams{
 			TenantID:    tenantID,
 			RunID:       runID,
 			Status:      string(status),
+			RunState:    string(runState),
 			NextRunSeq:  1,
 			CreatedAtUs: ts,
 			UpdatedAtUs: ts,
@@ -596,12 +597,13 @@ func applyRunMutation(
 		}
 		return nil
 	}
-	if mut.Status == "" {
+	if status == "" {
 		return nil
 	}
 	if mut.ExpectedStatus == nil {
-		if _, err := q.UpdateRunStatus(ctx, sqlcgen.UpdateRunStatusParams{
-			Status:      string(mut.Status),
+		if _, err := q.UpdateRunStatusAndState(ctx, sqlcgen.UpdateRunStatusAndStateParams{
+			Status:      string(status),
+			RunState:    string(runState),
 			UpdatedAtUs: ts,
 			TenantID:    tenantID,
 			RunID:       runID,
@@ -610,8 +612,9 @@ func applyRunMutation(
 		}
 		return nil
 	}
-	_, err := q.UpdateRunStatusIfExpected(ctx, sqlcgen.UpdateRunStatusIfExpectedParams{
-		Status:         string(mut.Status),
+	_, err = q.UpdateRunStatusAndStateIfExpected(ctx, sqlcgen.UpdateRunStatusAndStateIfExpectedParams{
+		Status:         string(status),
+		RunState:       string(runState),
 		UpdatedAtUs:    ts,
 		TenantID:       tenantID,
 		RunID:          runID,
@@ -630,6 +633,69 @@ func applyRunMutation(
 		return mapSQLiteError(getErr)
 	}
 	return fmt.Errorf("%w: run status does not match expected %q", ports.ErrConflict, *mut.ExpectedStatus)
+}
+
+func resolveRunMutationStates(mut *ports.RunMutation, create bool) (ports.RunStatus, ports.RunState, error) {
+	if mut.Status != "" && !mut.Status.Valid() {
+		return "", "", fmt.Errorf("%w: invalid run status %q", ports.ErrInvalidInput, mut.Status)
+	}
+	if mut.RunState != "" && !mut.RunState.Valid() {
+		return "", "", fmt.Errorf("%w: invalid run_state %q", ports.ErrInvalidInput, mut.RunState)
+	}
+	if mut.Status == "" && mut.RunState == "" {
+		if create {
+			return ports.RunStatusPending, ports.RunStateQueued, nil
+		}
+		return "", "", nil
+	}
+	if mut.RunState != "" {
+		derived := statusForRunState(mut.RunState)
+		if mut.Status != "" && mut.Status != derived {
+			return "", "", fmt.Errorf("%w: run status %q inconsistent with run_state %q", ports.ErrInvalidInput, mut.Status, mut.RunState)
+		}
+		return derived, mut.RunState, nil
+	}
+	return mut.Status, runStateForStatus(mut.Status), nil
+}
+
+func statusForRunState(st ports.RunState) ports.RunStatus {
+	switch st {
+	case ports.RunStateQueued:
+		return ports.RunStatusPending
+	case ports.RunStatePlanning,
+		ports.RunStateAwaitingHuman,
+		ports.RunStateRunning,
+		ports.RunStateVerifying,
+		ports.RunStateIntegrating,
+		ports.RunStateFrozenEmergency,
+		ports.RunStateFrozenNeedsRetry:
+		return ports.RunStatusRunning
+	case ports.RunStateCompleted:
+		return ports.RunStatusCompleted
+	case ports.RunStateFailedTerminal:
+		return ports.RunStatusFailed
+	case ports.RunStateCancelled:
+		return ports.RunStatusCancelled
+	default:
+		return ""
+	}
+}
+
+func runStateForStatus(s ports.RunStatus) ports.RunState {
+	switch s {
+	case ports.RunStatusPending:
+		return ports.RunStateQueued
+	case ports.RunStatusRunning:
+		return ports.RunStateRunning
+	case ports.RunStatusCompleted:
+		return ports.RunStateCompleted
+	case ports.RunStatusFailed:
+		return ports.RunStateFailedTerminal
+	case ports.RunStatusCancelled:
+		return ports.RunStateCancelled
+	default:
+		return ""
+	}
 }
 
 // nonNilCopy ensures BLOB NOT NULL columns never receive nil slices mapped to SQL NULL.

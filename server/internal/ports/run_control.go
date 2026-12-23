@@ -26,6 +26,25 @@ const (
 	RunStateCancelled        RunState = "CANCELLED"
 )
 
+func (s RunState) Valid() bool {
+	switch s {
+	case RunStateQueued,
+		RunStatePlanning,
+		RunStateAwaitingHuman,
+		RunStateRunning,
+		RunStateVerifying,
+		RunStateIntegrating,
+		RunStateFrozenEmergency,
+		RunStateFrozenNeedsRetry,
+		RunStateCompleted,
+		RunStateFailedTerminal,
+		RunStateCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 type ExecutionTier int32
 
 const (
@@ -42,6 +61,10 @@ type RunSummary struct {
 	EffectiveTier     ExecutionTier
 	NextRunSeq        int64
 	MinRetainedRunSeq int64
+	AdapterID         string
+	RepoPath          string
+	BaseRef           string
+	BaseSHA           string
 	CreatedAtUs       int64
 	UpdatedAtUs       int64
 }
@@ -58,6 +81,9 @@ type CreateRunSummaryParams struct {
 	ScopeID          string
 	Objective        string
 	EffectiveTier    ExecutionTier
+	AdapterID        string
+	RepoPath         string
+	BaseRef          string
 	OccurredAtUs     int64
 	ReplayRetention  time.Duration
 	MaxOutboxPending int64

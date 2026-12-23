@@ -67,6 +67,7 @@ type RunMutation struct {
 	Create         bool
 	Status         RunStatus
 	ExpectedStatus *RunStatus
+	RunState       RunState
 }
 
 type NodeMutation struct {

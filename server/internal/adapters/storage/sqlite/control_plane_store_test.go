@@ -3,10 +3,12 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/binary"
 	"errors"
+	"io/fs"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 
@@ -14,8 +16,8 @@ import (
 	"github.com/archite-os/archite/server/internal/ports"
 )
 
-//go:embed migrations/0001_initial_schema.sql
-var testInitialSchemaSQL string
+//go:embed migrations/*.sql
+var testMigrationsFS embed.FS
 
 func openMigratedStore(t *testing.T) (*DB, *ControlPlaneStore) {
 	t.Helper()
@@ -44,9 +46,25 @@ func openAndInitDB(t *testing.T, dbPath string) *DB {
 }
 
 func applyTestSchemaAndSeeds(ctx context.Context, db *DB) error {
+	entries, err := fs.ReadDir(testMigrationsFS, "migrations")
+	if err != nil {
+		return err
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].Name() < entries[j].Name()
+	})
 	return db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, testInitialSchemaSQL); err != nil {
-			return err
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			raw, err := fs.ReadFile(testMigrationsFS, "migrations/"+entry.Name())
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, string(raw)); err != nil {
+				return err
+			}
 		}
 		nowUs := time.Now().UTC().UnixMicro()
 		seeds := []struct {

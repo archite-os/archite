@@ -12,7 +12,7 @@ import (
 )
 
 const listNodesByRun = `-- name: ListNodesByRun :many
-SELECT tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us
+SELECT tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us, kind
 FROM nodes
 WHERE tenant_id = ?1
   AND run_id = ?2
@@ -42,6 +42,7 @@ func (q *Queries) ListNodesByRun(ctx context.Context, arg ListNodesByRunParams) 
 			&i.InfraRetries,
 			&i.CreatedAtUs,
 			&i.UpdatedAtUs,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -81,7 +82,7 @@ ON CONFLICT (tenant_id, run_id, node_id) DO UPDATE SET
     last_applied_run_seq = excluded.last_applied_run_seq,
     infra_retries = excluded.infra_retries,
     updated_at_us = excluded.updated_at_us
-RETURNING tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us
+RETURNING tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us, kind
 `
 
 type UpsertNodeParams struct {
@@ -116,6 +117,7 @@ func (q *Queries) UpsertNode(ctx context.Context, arg UpsertNodeParams) (Node, e
 		&i.InfraRetries,
 		&i.CreatedAtUs,
 		&i.UpdatedAtUs,
+		&i.Kind,
 	)
 	return i, err
 }

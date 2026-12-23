@@ -26,12 +26,14 @@ type PurgerConfig struct {
 	BatchSize                 int
 	MaxBatchesPerTick         int
 	Now                       func() time.Time
+	ExtraPurge                func(ctx context.Context, nowUs int64, batchSize int) (int64, error)
 }
 
 type PurgeStats struct {
 	ReplayDeleted      int64
 	OutboxDeleted      int64
 	IdempotencyDeleted int64
+	ExtraDeleted       int64
 	Batches            int
 }
 
@@ -143,14 +145,24 @@ func (p *Purger) PurgeOnce(ctx context.Context) (PurgeStats, error) {
 			return stats, err
 		}
 
+		var extraDeleted int64
+		if p.cfg.ExtraPurge != nil {
+			extraDeleted, err = p.cfg.ExtraPurge(ctx, nowUs, p.cfg.BatchSize)
+			if err != nil {
+				return stats, err
+			}
+		}
+
 		stats.ReplayDeleted += replayDeleted
 		stats.OutboxDeleted += outboxDeleted
 		stats.IdempotencyDeleted += idempotencyDeleted
+		stats.ExtraDeleted += extraDeleted
 		stats.Batches++
 
 		if replayDeleted < int64(p.cfg.BatchSize) &&
 			outboxDeleted < int64(p.cfg.BatchSize) &&
-			idempotencyDeleted < int64(p.cfg.BatchSize) {
+			idempotencyDeleted < int64(p.cfg.BatchSize) &&
+			extraDeleted < int64(p.cfg.BatchSize) {
 			break
 		}
 	}

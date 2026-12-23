@@ -78,3 +78,43 @@ sql:
               import: "github.com/archite-os/archite/server/internal/domain/identity"
               package: "identity"
               type: "OperatorID"
+          - column: "attempts.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "attempts.run_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "attempts.node_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "attempts.attempt_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "log_chunks.tenant_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "TenantID"
+          - column: "log_chunks.run_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "log_chunks.node_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"
+          - column: "log_chunks.attempt_id"
+            go_type:
+              import: "github.com/archite-os/archite/server/internal/domain/identity"
+              package: "identity"
+              type: "BinaryUUID"

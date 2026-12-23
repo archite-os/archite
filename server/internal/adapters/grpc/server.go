@@ -11,6 +11,7 @@ import (
 
 	architev1 "github.com/archite-os/archite/pkg/protocol/gen/archite/v1"
 	"github.com/archite-os/archite/server/internal/adapters/eventbus"
+	"github.com/archite-os/archite/server/internal/config"
 	"github.com/archite-os/archite/server/internal/ports"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -34,6 +35,9 @@ type Config struct {
 	IdempotencyStore  ports.IdempotencyStore
 	RunControlStore   ports.RunControlStore
 	SnapshotStore     ports.SnapshotStore
+	LogStore          ports.LogStore
+	RunDispatcher     ports.RunDispatcher
+	StreamSendTimeout time.Duration
 	PageTokenKey      []byte
 	Clock             func() time.Time
 }
@@ -124,6 +128,10 @@ func New(cfg Config, logger *slog.Logger) *Server {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
+	streamSendTimeout := cfg.StreamSendTimeout
+	if streamSendTimeout <= 0 {
+		streamSendTimeout = config.DefaultStreamSendTimeout
+	}
 
 	var pageTokenKey []byte
 	if codec, err := newSnapshotPageTokenCodec(cfg.PageTokenKey); err != nil {
@@ -133,15 +141,18 @@ func New(cfg Config, logger *slog.Logger) *Server {
 	}
 
 	architev1.RegisterArchiteuthisServiceServer(srv, &architeuthisServer{
-		version:          version,
-		idempExec:        NewIdempotencyExecutor(idemStore, nowFn),
-		runStore:         runStore,
-		snapshotStore:    snapshotStore,
-		eventBus:         cfg.EventBus,
-		replayRetention:  replayRetention,
-		maxOutboxPending: maxPending,
-		pageTokenKey:     pageTokenKey,
-		now:              nowFn,
+		version:           version,
+		idempExec:         NewIdempotencyExecutor(idemStore, nowFn),
+		runStore:          runStore,
+		snapshotStore:     snapshotStore,
+		logStore:          cfg.LogStore,
+		runDispatcher:     cfg.RunDispatcher,
+		eventBus:          cfg.EventBus,
+		replayRetention:   replayRetention,
+		maxOutboxPending:  maxPending,
+		streamSendTimeout: streamSendTimeout,
+		pageTokenKey:      pageTokenKey,
+		now:               nowFn,
 	})
 	healthSrv.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	grpc_health_v1.RegisterHealthServer(srv, &readinessHealthServer{

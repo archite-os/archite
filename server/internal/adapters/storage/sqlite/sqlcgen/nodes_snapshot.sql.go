@@ -12,7 +12,7 @@ import (
 )
 
 const listNodesAfterNodeID = `-- name: ListNodesAfterNodeID :many
-SELECT tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us
+SELECT tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us, kind
 FROM nodes
 WHERE tenant_id = ?1
   AND run_id = ?2
@@ -51,6 +51,7 @@ func (q *Queries) ListNodesAfterNodeID(ctx context.Context, arg ListNodesAfterNo
 			&i.InfraRetries,
 			&i.CreatedAtUs,
 			&i.UpdatedAtUs,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -66,7 +67,7 @@ func (q *Queries) ListNodesAfterNodeID(ctx context.Context, arg ListNodesAfterNo
 }
 
 const listNodesPage1 = `-- name: ListNodesPage1 :many
-SELECT tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us
+SELECT tenant_id, run_id, node_id, state, last_applied_run_seq, infra_retries, created_at_us, updated_at_us, kind
 FROM nodes
 WHERE tenant_id = ?1
   AND run_id = ?2
@@ -98,6 +99,7 @@ func (q *Queries) ListNodesPage1(ctx context.Context, arg ListNodesPage1Params) 
 			&i.InfraRetries,
 			&i.CreatedAtUs,
 			&i.UpdatedAtUs,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}

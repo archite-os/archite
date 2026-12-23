@@ -91,6 +91,45 @@ FROM runs
 WHERE tenant_id = sqlc.arg(tenant_id)
   AND run_id = sqlc.arg(run_id);
 
+-- name: CreateRunWithState :one
+INSERT INTO runs (
+    tenant_id,
+    run_id,
+    status,
+    run_state,
+    next_run_seq,
+    created_at_us,
+    updated_at_us
+) VALUES (
+    sqlc.arg(tenant_id),
+    sqlc.arg(run_id),
+    sqlc.arg(status),
+    sqlc.arg(run_state),
+    sqlc.arg(next_run_seq),
+    sqlc.arg(created_at_us),
+    sqlc.arg(updated_at_us)
+)
+RETURNING tenant_id, run_id, status, run_state, next_run_seq, created_at_us, updated_at_us;
+
+-- name: UpdateRunStatusAndState :one
+UPDATE runs
+SET status = sqlc.arg(status),
+    run_state = sqlc.arg(run_state),
+    updated_at_us = sqlc.arg(updated_at_us)
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND run_id = sqlc.arg(run_id)
+RETURNING tenant_id, run_id, status, run_state, next_run_seq, created_at_us, updated_at_us;
+
+-- name: UpdateRunStatusAndStateIfExpected :one
+UPDATE runs
+SET status = sqlc.arg(status),
+    run_state = sqlc.arg(run_state),
+    updated_at_us = sqlc.arg(updated_at_us)
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND run_id = sqlc.arg(run_id)
+  AND status = sqlc.arg(expected_status)
+RETURNING tenant_id, run_id, status, run_state, next_run_seq, created_at_us, updated_at_us;
+
 -- name: AdvanceMinRetainedRunSeq :execrows
 UPDATE runs
 SET min_retained_run_seq = MAX(min_retained_run_seq, CAST(sqlc.arg(min_retained_run_seq) AS INTEGER))

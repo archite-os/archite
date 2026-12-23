@@ -13,6 +13,7 @@ service ArchiteuthisService {
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
   rpc SyncRunSnapshot(SyncRunSnapshotRequest) returns (SyncRunSnapshotResponse);
+  rpc StreamRunLogs(StreamRunLogsRequest) returns (stream RunLogChunk);
   // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc SessionStream(stream ClientEvent) returns (stream ServerEvent);
@@ -70,6 +71,9 @@ message StartRunRequest {
   string scope_id = 2;
   string objective = 3;
   ExecutionTier requested_tier = 4;
+  optional string adapter_id = 5;
+  optional string repo_path = 6;
+  optional string base_ref = 7;
 }
 
 message StartRunResponse {
@@ -144,6 +148,26 @@ message SyncRunSnapshotResponse {
   RunSummary summary = 2;
   repeated NodeSnapshot nodes = 3;
   string next_page_token = 4;
+}
+
+message StreamRunLogsRequest {
+  string run_id = 1;
+  int64 after_run_seq = 2;
+  int64 after_log_seq = 3;
+  string node_id = 4;
+  string attempt_id = 5;
+  bool follow = 6;
+}
+
+message RunLogChunk {
+  string run_id = 1;
+  string node_id = 2;
+  string attempt_id = 3;
+  int64 run_seq = 4;
+  int64 log_seq = 5;
+  string stream = 6;
+  bytes chunk = 7;
+  bool eof = 8;
 }
 
 message SubscribeRunRequest {

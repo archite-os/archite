@@ -617,4 +617,46 @@ func TestInvariant_ST03_ReplaySurvivesOutboxPurge(t *testing.T) {
 			t.Fatalf("GetIdempotencyKey(key2) = (%+v, %v), want resp-2", rec2, err)
 		}
 	})
+
+	t.Run("extra_purge_hook_batches_and_error_propagation", func(t *testing.T) {
+		now := time.Unix(1_700_000_000, 0).UTC()
+		stub := &stubPurgeStore{}
+		var extraRemain int64 = 5
+		var calls int
+		purger := outbox.NewPurger(stub, outbox.PurgerConfig{
+			BatchSize:         2,
+			MaxBatchesPerTick: 10,
+			Now:               func() time.Time { return now },
+			ExtraPurge: func(_ context.Context, gotNowUs int64, batchSize int) (int64, error) {
+				calls++
+				if gotNowUs != now.UTC().UnixMicro() || batchSize != 2 {
+					return 0, errors.New("unexpected args")
+				}
+				n := min(extraRemain, int64(batchSize))
+				extraRemain -= n
+				return n, nil
+			},
+		}, discardLogger())
+
+		stats, err := purger.PurgeOnce(context.Background())
+		if err != nil {
+			t.Fatalf("PurgeOnce: %v", err)
+		}
+		if stats.ExtraDeleted != 5 || stats.Batches != 3 || calls != 3 {
+			t.Fatalf("stats = %+v calls=%d, want ExtraDeleted=5 Batches=3 calls=3", stats, calls)
+		}
+
+		sentinel := errors.New("extra purge boom")
+		purgerErr := outbox.NewPurger(stub, outbox.PurgerConfig{
+			BatchSize:         2,
+			MaxBatchesPerTick: 10,
+			Now:               func() time.Time { return now },
+			ExtraPurge: func(context.Context, int64, int) (int64, error) {
+				return 0, sentinel
+			},
+		}, discardLogger())
+		if _, err := purgerErr.PurgeOnce(context.Background()); !errors.Is(err, sentinel) {
+			t.Fatalf("PurgeOnce err = %v, want %v", err, sentinel)
+		}
+	})
 }

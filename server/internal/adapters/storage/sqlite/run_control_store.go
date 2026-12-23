@@ -17,7 +17,10 @@ import (
 
 const runStateChangedEventType = "run.state_changed"
 
-var _ ports.RunControlStore = (*ControlPlaneStore)(nil)
+var (
+	_ ports.RunControlStore   = (*ControlPlaneStore)(nil)
+	_ ports.ExecutionRunStore = (*ControlPlaneStore)(nil)
+)
 
 // NotifyOutbox triggers the outbox dispatcher wakeup callback; callers inside a write TX must invoke only post-commit.
 func (s *ControlPlaneStore) NotifyOutbox() {
@@ -115,6 +118,9 @@ func (s *ControlPlaneStore) CreateRunSummary(ctx context.Context, params ports.C
 			ScopeID:       params.ScopeID,
 			Objective:     params.Objective,
 			EffectiveTier: int64(effectiveTier),
+			AdapterID:     params.AdapterID,
+			RepoPath:      params.RepoPath,
+			BaseRef:       params.BaseRef,
 			CreatedAtUs:   ts,
 			UpdatedAtUs:   ts,
 		})
@@ -160,7 +166,7 @@ func (s *ControlPlaneStore) CreateRunSummary(ctx context.Context, params ports.C
 			}
 		}
 
-		summary, err := toPortRunSummary(
+		summary, err := toPortRunSummaryFull(
 			created.TenantID,
 			created.RunID,
 			created.ScopeID,
@@ -170,6 +176,10 @@ func (s *ControlPlaneStore) CreateRunSummary(ctx context.Context, params ports.C
 			created.EffectiveTier,
 			created.NextRunSeq,
 			created.MinRetainedRunSeq,
+			created.AdapterID,
+			created.RepoPath,
+			created.BaseRef,
+			created.BaseSha,
 			created.CreatedAtUs,
 			created.UpdatedAtUs,
 		)
@@ -211,7 +221,7 @@ func (s *ControlPlaneStore) GetRunSummary(ctx context.Context, tenantID identity
 	if err != nil {
 		return ports.RunSummary{}, mapSQLiteError(err)
 	}
-	return toPortRunSummary(
+	return toPortRunSummaryFull(
 		row.TenantID,
 		row.RunID,
 		row.ScopeID,
@@ -221,6 +231,10 @@ func (s *ControlPlaneStore) GetRunSummary(ctx context.Context, tenantID identity
 		row.EffectiveTier,
 		row.NextRunSeq,
 		row.MinRetainedRunSeq,
+		row.AdapterID,
+		row.RepoPath,
+		row.BaseRef,
+		row.BaseSha,
 		row.CreatedAtUs,
 		row.UpdatedAtUs,
 	)
@@ -303,7 +317,7 @@ func (s *ControlPlaneStore) ListRunsSummary(ctx context.Context, filter ports.Li
 		}
 		summaries = make([]ports.RunSummary, len(rows))
 		for i, r := range rows {
-			s, err := toPortRunSummary(r.TenantID, r.RunID, r.ScopeID, r.Objective, r.Status, r.RunState, r.EffectiveTier, r.NextRunSeq, r.MinRetainedRunSeq, r.CreatedAtUs, r.UpdatedAtUs)
+			s, err := toPortRunSummaryFull(r.TenantID, r.RunID, r.ScopeID, r.Objective, r.Status, r.RunState, r.EffectiveTier, r.NextRunSeq, r.MinRetainedRunSeq, r.AdapterID, r.RepoPath, r.BaseRef, r.BaseSha, r.CreatedAtUs, r.UpdatedAtUs)
 			if err != nil {
 				return ports.ListRunsSummaryPage{}, err
 			}
@@ -327,7 +341,7 @@ func (s *ControlPlaneStore) ListRunsSummary(ctx context.Context, filter ports.Li
 		}
 		summaries = make([]ports.RunSummary, len(rows))
 		for i, r := range rows {
-			s, err := toPortRunSummary(r.TenantID, r.RunID, r.ScopeID, r.Objective, r.Status, r.RunState, r.EffectiveTier, r.NextRunSeq, r.MinRetainedRunSeq, r.CreatedAtUs, r.UpdatedAtUs)
+			s, err := toPortRunSummaryFull(r.TenantID, r.RunID, r.ScopeID, r.Objective, r.Status, r.RunState, r.EffectiveTier, r.NextRunSeq, r.MinRetainedRunSeq, r.AdapterID, r.RepoPath, r.BaseRef, r.BaseSha, r.CreatedAtUs, r.UpdatedAtUs)
 			if err != nil {
 				return ports.ListRunsSummaryPage{}, err
 			}
@@ -565,6 +579,95 @@ func isValidExecutionTier(t ports.ExecutionTier) bool {
 	return t == ports.ExecutionTierStandard
 }
 
+func (s *ControlPlaneStore) SetRunBaseSHA(
+	ctx context.Context,
+	tenantID identity.TenantID,
+	runID identity.BinaryUUID,
+	baseSHA string,
+	updatedAtUs int64,
+) error {
+	if s == nil || s.db == nil {
+		return errors.New("sqlite control plane store db must not be nil")
+	}
+	if err := validateTenantID(tenantID); err != nil {
+		return err
+	}
+	if err := validateBinaryUUID("run_id", runID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(baseSHA) == "" {
+		return fmt.Errorf("%w: base_sha must not be empty", ports.ErrInvalidInput)
+	}
+	if updatedAtUs < 0 {
+		return fmt.Errorf("%w: updated_at_us must be >= 0", ports.ErrInvalidInput)
+	}
+	if updatedAtUs == 0 {
+		updatedAtUs = time.Now().UTC().UnixMicro()
+	}
+
+	return s.InWriteTx(ctx, func(txCtx context.Context, tx *sql.Tx) error {
+		n, err := sqlcgen.New(tx).SetRunBaseSHA(txCtx, sqlcgen.SetRunBaseSHAParams{
+			BaseSha:     baseSHA,
+			UpdatedAtUs: updatedAtUs,
+			TenantID:    tenantID,
+			RunID:       runID,
+		})
+		if err != nil {
+			return mapSQLiteError(err)
+		}
+		if n == 0 {
+			return ports.ErrNotFound
+		}
+		return nil
+	})
+}
+
+func (s *ControlPlaneStore) ListQueuedDispatchableRuns(ctx context.Context) ([]ports.RunSummary, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("sqlite control plane store db must not be nil")
+	}
+	var dbtx sqlcgen.DBTX = s.db.Reader()
+	if tx, ok := txFromContext(ctx); ok {
+		dbtx = tx
+	}
+	rows, err := sqlcgen.New(dbtx).ListQueuedDispatchableRuns(ctx)
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	out := make([]ports.RunSummary, len(rows))
+	for i, r := range rows {
+		summary, err := toPortRunSummaryFull(r.TenantID, r.RunID, r.ScopeID, r.Objective, r.Status, r.RunState, r.EffectiveTier, r.NextRunSeq, r.MinRetainedRunSeq, r.AdapterID, r.RepoPath, r.BaseRef, r.BaseSha, r.CreatedAtUs, r.UpdatedAtUs)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = summary
+	}
+	return out, nil
+}
+
+func (s *ControlPlaneStore) ListOrphanedRunningRuns(ctx context.Context) ([]ports.RunSummary, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("sqlite control plane store db must not be nil")
+	}
+	var dbtx sqlcgen.DBTX = s.db.Reader()
+	if tx, ok := txFromContext(ctx); ok {
+		dbtx = tx
+	}
+	rows, err := sqlcgen.New(dbtx).ListOrphanedRunningRuns(ctx)
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	out := make([]ports.RunSummary, len(rows))
+	for i, r := range rows {
+		summary, err := toPortRunSummaryFull(r.TenantID, r.RunID, r.ScopeID, r.Objective, r.Status, r.RunState, r.EffectiveTier, r.NextRunSeq, r.MinRetainedRunSeq, r.AdapterID, r.RepoPath, r.BaseRef, r.BaseSha, r.CreatedAtUs, r.UpdatedAtUs)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = summary
+	}
+	return out, nil
+}
+
 func toPortRunSummary(
 	tenantID identity.TenantID,
 	runID identity.BinaryUUID,
@@ -575,6 +678,42 @@ func toPortRunSummary(
 	effectiveTier int64,
 	nextRunSeq int64,
 	minRetainedRunSeq int64,
+	createdAtUs int64,
+	updatedAtUs int64,
+) (ports.RunSummary, error) {
+	return toPortRunSummaryFull(
+		tenantID,
+		runID,
+		scopeID,
+		objective,
+		status,
+		runState,
+		effectiveTier,
+		nextRunSeq,
+		minRetainedRunSeq,
+		"",
+		"",
+		"",
+		"",
+		createdAtUs,
+		updatedAtUs,
+	)
+}
+
+func toPortRunSummaryFull(
+	tenantID identity.TenantID,
+	runID identity.BinaryUUID,
+	scopeID string,
+	objective string,
+	status string,
+	runState string,
+	effectiveTier int64,
+	nextRunSeq int64,
+	minRetainedRunSeq int64,
+	adapterID string,
+	repoPath string,
+	baseRef string,
+	baseSHA string,
 	createdAtUs int64,
 	updatedAtUs int64,
 ) (ports.RunSummary, error) {
@@ -594,6 +733,10 @@ func toPortRunSummary(
 		EffectiveTier:     ports.ExecutionTier(effectiveTier),
 		NextRunSeq:        nextRunSeq,
 		MinRetainedRunSeq: minRetainedRunSeq,
+		AdapterID:         adapterID,
+		RepoPath:          repoPath,
+		BaseRef:           baseRef,
+		BaseSHA:           baseSHA,
 		CreatedAtUs:       createdAtUs,
 		UpdatedAtUs:       updatedAtUs,
 	}, nil
