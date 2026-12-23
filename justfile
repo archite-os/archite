@@ -85,6 +85,10 @@ test-verify:
 # stress concurrency/invariant tests
 test-stress pattern n="3" pkg="./..." mod="server":
     cd {{mod}} && CGO_ENABLED=1 go test -race -shuffle=on -count={{n}} -timeout=60s -run '{{pattern}}' {{pkg}}
+
+# invariant tests only
+test-inv pkg="./..." mod="server":
+    cd {{mod}} && CGO_ENABLED=1 go test -race -shuffle=on -count=1 -timeout=60s -run '^TestInvariant_' {{pkg}}
 # ---
 
 
@@ -120,6 +124,10 @@ release:
 audit:
     for m in {{mods}}; do (cd "$m" && govulncheck ./...); done
     cd server && deadcode ./...
+
+# govulncheck only (no deadcode noise)
+audit-vuln:
+    for m in {{mods}}; do (cd "$m" && govulncheck ./...); done
 
 # benchmarks
 bench pkg="./..." mod="server":
@@ -193,6 +201,10 @@ verify: gen-check lint test-verify build-check build-cross
 
 # milestone closing gate
 gate: verify docs-check sqlc-check
+
+# fast server gate (vet + race tests + sqlc-check)
+gate-fast: sqlc-check
+    cd server && CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test -race -shuffle=on -count=1 -timeout=60s ./...
 
 # pre commit
 prep: verify docs
