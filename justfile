@@ -55,6 +55,28 @@ lint: proto-lint
 # auto-fix lint
 fix:
     for m in {{mods}}; do (cd "$m" && golangci-lint run --fix ./...); done
+
+# check no milestone labels (m0/M3/milestoneN) in code, queries, tests, or filenames
+naming-check:
+    roots=(); \
+    for d in pkg/protocol server scripts tools; do \
+        if [ -d "$d" ]; then roots+=("$d"); fi; \
+    done; \
+    bad_files=$(find "${roots[@]}" -not -path '*/.gograph/*' -not -path '*/gen/*' -not -path '*/sqlcgen/*' \
+        \( -iname '*milestone*' -o -iregex '.*/\([^/]*[_-]\)?m[0-9]+\(\..*\|[_-].*\)?' \) \
+        ! -path 'server/internal/adapters/storage/sqlite/migrations/0003_m3_idempotency_and_runs.sql'); \
+    if [ -n "$bad_files" ]; then echo "MILESTONE FILENAME VIOLATION:"; echo "$bad_files"; exit 1; fi; \
+    bad_hits=$(rg -n --no-ignore \
+        -g '*.go' -g '*.sql' -g '*.proto' \
+        -g '!pkg/protocol/gen/**' \
+        -g '!server/internal/adapters/storage/sqlite/sqlcgen/**' \
+        -g '!server/internal/adapters/storage/sqlite/migrations/0003_m3_idempotency_and_runs.sql' \
+        -e '(^|[^a-zA-Z0-9])([mM][0-9]+(\.[0-9]+)?|[mM]ilestone([-_ ]?([0-9]+|[Nn]))?)([A-Z_]|[^a-zA-Z0-9]|$)' \
+        -e '([a-z][A-Z0-9]*|_)(M[0-9]+|Milestone[-_]?([0-9]+|[Nn]))([A-Z_]|[^a-zA-Z0-9]|$)' \
+        -e '(^|[^a-zA-Z0-9])[mM][0-9]+(_|$|[A-Z])' \
+        "${roots[@]}" || { rc=$?; [ "$rc" -eq 1 ]; }); \
+    filtered=$(printf '%s\n' "$bad_hits" | grep -vE '^server/internal/adapters/storage/sqlite/migrations/runner_test\.go:[0-9]+:.*m3_idempotency_and_runs' || { rc=$?; [ "$rc" -eq 1 ]; }); \
+    if [ -n "$filtered" ]; then echo "MILESTONE LABEL VIOLATION:"; echo "$filtered"; exit 1; fi
 # ---
 
 
@@ -200,7 +222,7 @@ clean:
 verify: gen-check lint test-verify build-check build-cross
 
 # milestone closing gate
-gate: verify docs-check sqlc-check
+gate: verify docs-check sqlc-check naming-check
 
 # fast server gate (vet + race tests + sqlc-check)
 gate-fast: sqlc-check

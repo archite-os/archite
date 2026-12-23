@@ -570,7 +570,7 @@ func ExecuteIdempotent[Resp proto.Message](
 		return zero, mapIdempotencyStoreError(getErr)
 	}
 
-	// Step 3 (proofs: no-op in M3) & Step 4: atomic domain mutation + outbox/replay + COMPLETED row.
+	// Step 3 (proofs: unimplemented stub) & Step 4: atomic domain mutation + outbox/replay + COMPLETED row.
 	var createdResp Resp
 	txRes, err := exec.store.ExecuteIdempotent(ctx, ports.IdempotentTxParams{
 		Key:              storeKey,

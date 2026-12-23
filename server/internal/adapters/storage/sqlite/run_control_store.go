@@ -32,7 +32,7 @@ func (s *ControlPlaneStore) NotifyOutbox() {
 	}
 }
 
-func (s *ControlPlaneStore) CreateM3Run(ctx context.Context, params ports.CreateM3RunParams) (ports.RunSummary, error) {
+func (s *ControlPlaneStore) CreateRunSummary(ctx context.Context, params ports.CreateRunSummaryParams) (ports.RunSummary, error) {
 	if s == nil || s.db == nil {
 		return ports.RunSummary{}, errors.New("sqlite control plane store db must not be nil")
 	}
@@ -109,7 +109,7 @@ func (s *ControlPlaneStore) CreateM3Run(ctx context.Context, params ports.Create
 			}
 		}
 
-		created, err := q.CreateM3Run(txCtx, sqlcgen.CreateM3RunParams{
+		created, err := q.CreateRunSummary(txCtx, sqlcgen.CreateRunSummaryParams{
 			TenantID:      params.TenantID,
 			RunID:         params.RunID,
 			ScopeID:       params.ScopeID,
@@ -351,18 +351,18 @@ func (s *ControlPlaneStore) ListRunsSummary(ctx context.Context, filter ports.Li
 	}, nil
 }
 
-func (s *ControlPlaneStore) CancelM3Run(ctx context.Context, params ports.CancelM3RunParams) (ports.CancelM3RunResult, error) {
+func (s *ControlPlaneStore) CancelRun(ctx context.Context, params ports.CancelRunParams) (ports.CancelRunResult, error) {
 	if s == nil || s.db == nil {
-		return ports.CancelM3RunResult{}, errors.New("sqlite control plane store db must not be nil")
+		return ports.CancelRunResult{}, errors.New("sqlite control plane store db must not be nil")
 	}
 	if err := validateTenantID(params.TenantID); err != nil {
-		return ports.CancelM3RunResult{}, err
+		return ports.CancelRunResult{}, err
 	}
 	if err := validateBinaryUUID("run_id", params.RunID); err != nil {
-		return ports.CancelM3RunResult{}, err
+		return ports.CancelRunResult{}, err
 	}
 	if params.OccurredAtUs < 0 {
-		return ports.CancelM3RunResult{}, fmt.Errorf("%w: occurred_at_us must be >= 0", ports.ErrInvalidInput)
+		return ports.CancelRunResult{}, fmt.Errorf("%w: occurred_at_us must be >= 0", ports.ErrInvalidInput)
 	}
 	ts := params.OccurredAtUs
 	if ts == 0 {
@@ -373,11 +373,11 @@ func (s *ControlPlaneStore) CancelM3Run(ctx context.Context, params ports.Cancel
 	if replayRetention == 0 {
 		replayRetention = ports.MinReplayRetention
 	} else if replayRetention < ports.MinReplayRetention {
-		return ports.CancelM3RunResult{}, fmt.Errorf("%w: replay_retention must be >= %v", ports.ErrInvalidInput, ports.MinReplayRetention)
+		return ports.CancelRunResult{}, fmt.Errorf("%w: replay_retention must be >= %v", ports.ErrInvalidInput, ports.MinReplayRetention)
 	}
 
 	_, inOuterTx := txFromContext(ctx)
-	var out ports.CancelM3RunResult
+	var out ports.CancelRunResult
 
 	err := s.InWriteTx(ctx, func(txCtx context.Context, tx *sql.Tx) error {
 		q := sqlcgen.New(tx)
@@ -398,7 +398,7 @@ func (s *ControlPlaneStore) CancelM3Run(ctx context.Context, params ports.Cancel
 		case ports.RunStateCompleted, ports.RunStateFailedTerminal:
 			return ports.ErrRunTerminalNotCancel
 		case ports.RunStateCancelled:
-			out = ports.CancelM3RunResult{
+			out = ports.CancelRunResult{
 				State:           ports.RunStateCancelled,
 				SettledAtRunSeq: row.NextRunSeq - 1,
 				EventEmitted:    false,
@@ -473,7 +473,7 @@ func (s *ControlPlaneStore) CancelM3Run(ctx context.Context, params ports.Cancel
 			}
 		}
 
-		out = ports.CancelM3RunResult{
+		out = ports.CancelRunResult{
 			State:           ports.RunStateCancelled,
 			SettledAtRunSeq: allocatedSeq,
 			EventEmitted:    true,
@@ -481,7 +481,7 @@ func (s *ControlPlaneStore) CancelM3Run(ctx context.Context, params ports.Cancel
 		return nil
 	})
 	if err != nil {
-		return ports.CancelM3RunResult{}, err
+		return ports.CancelRunResult{}, err
 	}
 
 	if !inOuterTx && out.EventEmitted {

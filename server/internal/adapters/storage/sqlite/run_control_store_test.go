@@ -26,27 +26,27 @@ func TestRunControlStore_CreateGetLegacyFallbackAndBackpressure(t *testing.T) {
 	evID := mustUUIDv7(t, 502)
 	ts := int64(1_700_000_000_000_000)
 
-	summary, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	summary, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.SoloLocalTenantUUID,
 		RunID:            runID,
 		EventID:          evID,
 		ScopeID:          "repo/core",
-		Objective:        "implement m3.3",
+		Objective:        "implement run control",
 		EffectiveTier:    ports.ExecutionTierUnspecified, // resolves to STANDARD
 		OccurredAtUs:     ts,
 		ReplayRetention:  ports.MinReplayRetention,
 		ServerEventBytes: []byte("ser-1"),
 	})
 	if err != nil {
-		t.Fatalf("CreateM3Run: %v", err)
+		t.Fatalf("CreateRunSummary: %v", err)
 	}
 	if summary.State != ports.RunStateQueued ||
 		summary.EffectiveTier != ports.ExecutionTierStandard ||
 		summary.NextRunSeq != 2 ||
 		summary.MinRetainedRunSeq != 1 ||
 		summary.ScopeID != "repo/core" ||
-		summary.Objective != "implement m3.3" {
-		t.Fatalf("unexpected CreateM3Run summary: %+v", summary)
+		summary.Objective != "implement run control" {
+		t.Fatalf("unexpected CreateRunSummary summary: %+v", summary)
 	}
 	if wakeups.Load() != 1 {
 		t.Fatalf("wakeups = %d, want 1", wakeups.Load())
@@ -94,7 +94,7 @@ func TestRunControlStore_CreateGetLegacyFallbackAndBackpressure(t *testing.T) {
 		t.Fatalf("ReplayAfter = (%+v, %v)", replayed, err)
 	}
 
-	// Legacy M1/M2 rows with run_state == '' fall back deterministically from runs.status.
+	// Legacy rows with run_state == '' fall back deterministically from runs.status.
 	legacyCases := []struct {
 		status ports.RunStatus
 		want   ports.RunState
@@ -128,7 +128,7 @@ func TestRunControlStore_CreateGetLegacyFallbackAndBackpressure(t *testing.T) {
 
 	// Backpressure: create 2nd run succeeds (pending=2), 3rd fails atomically with ErrOutboxBackpressure.
 	runID2 := mustUUIDv7(t, 550)
-	if _, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.SoloLocalTenantUUID,
 		RunID:            runID2,
 		ScopeID:          "repo/core",
@@ -137,11 +137,11 @@ func TestRunControlStore_CreateGetLegacyFallbackAndBackpressure(t *testing.T) {
 		OccurredAtUs:     ts + 10,
 		ServerEventBytes: []byte("ser-2"),
 	}); err != nil {
-		t.Fatalf("CreateM3Run #2: %v", err)
+		t.Fatalf("CreateRunSummary #2: %v", err)
 	}
 
 	runID3 := mustUUIDv7(t, 551)
-	if _, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.SoloLocalTenantUUID,
 		RunID:            runID3,
 		ScopeID:          "repo/core",
@@ -150,7 +150,7 @@ func TestRunControlStore_CreateGetLegacyFallbackAndBackpressure(t *testing.T) {
 		OccurredAtUs:     ts + 20,
 		ServerEventBytes: []byte("ser-3"),
 	}); !errors.Is(err, ports.ErrOutboxBackpressure) {
-		t.Fatalf("CreateM3Run #3 err = %v, want ErrOutboxBackpressure", err)
+		t.Fatalf("CreateRunSummary #3 err = %v, want ErrOutboxBackpressure", err)
 	}
 	if _, err := store.GetRunSummary(ctx, identity.SoloLocalTenantUUID, runID3); !errors.Is(err, ports.ErrNotFound) {
 		t.Fatalf("backpressure-rejected run should not exist, err = %v", err)
@@ -174,7 +174,7 @@ func TestRunControlStore_CreateGetLegacyFallbackAndBackpressure(t *testing.T) {
 		RequestJCSSHA256: fmt.Sprintf("%064d", 1),
 		NowUs:            ts,
 	}, func(txCtx context.Context) ([]byte, func(), error) {
-		if _, err := store.CreateM3Run(txCtx, ports.CreateM3RunParams{
+		if _, err := store.CreateRunSummary(txCtx, ports.CreateRunSummaryParams{
 			TenantID:         identity.SoloLocalTenantUUID,
 			RunID:            runIDRoll,
 			ScopeID:          "repo/core",
@@ -239,7 +239,7 @@ func TestRunControlStore_ListRunsSummaryFiltersAndKeysetPagination(t *testing.T)
 		{identity.SoloLocalTenantUUID, idD, "repo/beta", baseTs + 300},
 		{identity.PlatformTenantUUID, idForeign, "repo/alpha", baseTs + 400},
 	} {
-		if _, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+		if _, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 			TenantID:         tc.tenant,
 			RunID:            tc.id,
 			ScopeID:          tc.scope,
@@ -248,7 +248,7 @@ func TestRunControlStore_ListRunsSummaryFiltersAndKeysetPagination(t *testing.T)
 			OccurredAtUs:     tc.ts,
 			ServerEventBytes: []byte("ev"),
 		}); err != nil {
-			t.Fatalf("CreateM3Run %s: %v", tc.id, err)
+			t.Fatalf("CreateRunSummary %s: %v", tc.id, err)
 		}
 	}
 
@@ -270,7 +270,7 @@ func TestRunControlStore_ListRunsSummaryFiltersAndKeysetPagination(t *testing.T)
 	}
 
 	// Cancel idA so states filter sees QUEUED, RUNNING, CANCELLED.
-	if _, err := store.CancelM3Run(ctx, ports.CancelM3RunParams{
+	if _, err := store.CancelRun(ctx, ports.CancelRunParams{
 		TenantID:     identity.SoloLocalTenantUUID,
 		RunID:        idA,
 		OccurredAtUs: baseTs + 500,
@@ -278,7 +278,7 @@ func TestRunControlStore_ListRunsSummaryFiltersAndKeysetPagination(t *testing.T)
 			return mustUUIDv7(t, 699), []byte("cancel-a"), nil
 		},
 	}); err != nil {
-		t.Fatalf("CancelM3Run(idA): %v", err)
+		t.Fatalf("CancelRun(idA): %v", err)
 	}
 
 	// Keyset pagination (limit=2) returns all 5 SoloLocal runs in strict (created_at_us DESC, run_id DESC) order.
@@ -358,14 +358,14 @@ func TestRunControlStore_ListRunsSummaryFiltersAndKeysetPagination(t *testing.T)
 	}
 }
 
-func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
+func TestRunControlStore_CancelRunTransitionsAndTerminalPolicy(t *testing.T) {
 	db, store := openOutboxTestStore(t, sqlite.WithDefaultMaxOutboxPending(1))
 	ctx := context.Background()
 
 	ts := int64(1_700_000_000_000_000)
 	runID := mustUUIDv7(t, 701)
 
-	if _, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.SoloLocalTenantUUID,
 		RunID:            runID,
 		ScopeID:          "repo/main",
@@ -374,11 +374,11 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 		OccurredAtUs:     ts,
 		ServerEventBytes: []byte("queued"),
 	}); err != nil {
-		t.Fatalf("CreateM3Run: %v", err)
+		t.Fatalf("CreateRunSummary: %v", err)
 	}
 
-	// Even with pending=1 == MaxOutboxPending=1, CancelM3Run succeeds (Critical=true bypasses backpressure).
-	res1, err := store.CancelM3Run(ctx, ports.CancelM3RunParams{
+	// Even with pending=1 == MaxOutboxPending=1, CancelRun succeeds (Critical=true bypasses backpressure).
+	res1, err := store.CancelRun(ctx, ports.CancelRunParams{
 		TenantID:        identity.SoloLocalTenantUUID,
 		RunID:           runID,
 		Reason:          "user aborted",
@@ -392,7 +392,7 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("CancelM3Run: %v", err)
+		t.Fatalf("CancelRun: %v", err)
 	}
 	if res1.State != ports.RunStateCancelled || res1.SettledAtRunSeq != 2 || !res1.EventEmitted {
 		t.Fatalf("res1 = %+v, want {CANCELLED, 2, true}", res1)
@@ -400,7 +400,7 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 
 	// Re-cancelling CANCELLED run is idempotent with EventEmitted=false and zero BuildEvent calls.
 	buildCalls := 0
-	res2, err := store.CancelM3Run(ctx, ports.CancelM3RunParams{
+	res2, err := store.CancelRun(ctx, ports.CancelRunParams{
 		TenantID:     identity.SoloLocalTenantUUID,
 		RunID:        runID,
 		OccurredAtUs: ts + 200,
@@ -410,7 +410,7 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("idempotent CancelM3Run: %v", err)
+		t.Fatalf("idempotent CancelRun: %v", err)
 	}
 	if res2.State != ports.RunStateCancelled || res2.SettledAtRunSeq != 2 || res2.EventEmitted || buildCalls != 0 {
 		t.Fatalf("res2 = %+v buildCalls=%d, want {CANCELLED, 2, false} buildCalls=0", res2, buildCalls)
@@ -435,14 +435,14 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 		t.Fatalf("outbox count after idempotent re-cancel = %d, want 2 (no extra row from re-cancel)", outboxCount)
 	}
 
-	// COMPLETED and FAILED_TERMINAL runs reject CancelM3Run with ErrRunTerminalNotCancel and zero DB mutation.
+	// COMPLETED and FAILED_TERMINAL runs reject CancelRun with ErrRunTerminalNotCancel and zero DB mutation.
 	for i, tc := range []struct {
 		name     string
 		status   ports.RunStatus
 		runState string
 	}{
-		{name: "m3_completed", status: ports.RunStatusCompleted, runState: "COMPLETED"},
-		{name: "m3_failed_terminal", status: ports.RunStatusFailed, runState: "FAILED_TERMINAL"},
+		{name: "state_completed", status: ports.RunStatusCompleted, runState: "COMPLETED"},
+		{name: "state_failed_terminal", status: ports.RunStatusFailed, runState: "FAILED_TERMINAL"},
 		{name: "legacy_completed", status: ports.RunStatusCompleted, runState: ""},
 		{name: "legacy_failed", status: ports.RunStatusFailed, runState: ""},
 	} {
@@ -466,13 +466,13 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 				}
 			}
 
-			_, err := store.CancelM3Run(ctx, ports.CancelM3RunParams{
+			_, err := store.CancelRun(ctx, ports.CancelRunParams{
 				TenantID:     identity.SoloLocalTenantUUID,
 				RunID:        termID,
 				OccurredAtUs: ts + 50,
 			})
 			if !errors.Is(err, ports.ErrRunTerminalNotCancel) {
-				t.Fatalf("CancelM3Run(%s) err = %v, want ErrRunTerminalNotCancel", tc.name, err)
+				t.Fatalf("CancelRun(%s) err = %v, want ErrRunTerminalNotCancel", tc.name, err)
 			}
 
 			bounds, bErr := store.GetRunReplayBounds(ctx, identity.SoloLocalTenantUUID, termID)
@@ -482,20 +482,20 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 		})
 	}
 
-	// Cross-tenant CancelM3Run returns ErrNotFound.
-	if _, err := store.CancelM3Run(ctx, ports.CancelM3RunParams{
+	// Cross-tenant CancelRun returns ErrNotFound.
+	if _, err := store.CancelRun(ctx, ports.CancelRunParams{
 		TenantID:     identity.PlatformTenantUUID,
 		RunID:        runID,
 		OccurredAtUs: ts + 300,
 	}); !errors.Is(err, ports.ErrNotFound) {
-		t.Fatalf("cross-tenant CancelM3Run err = %v, want ErrNotFound", err)
+		t.Fatalf("cross-tenant CancelRun err = %v, want ErrNotFound", err)
 	}
 	finalSummary, err := store.GetRunSummary(ctx, identity.SoloLocalTenantUUID, runID)
 	if err != nil {
 		t.Fatalf("GetRunSummary after cross-tenant cancel: %v", err)
 	}
 	if finalSummary.State != ports.RunStateCancelled || finalSummary.NextRunSeq != 3 {
-		t.Fatalf("cross-tenant CancelM3Run mutated run: state=%s next_run_seq=%d, want CANCELLED/3",
+		t.Fatalf("cross-tenant CancelRun mutated run: state=%s next_run_seq=%d, want CANCELLED/3",
 			finalSummary.State, finalSummary.NextRunSeq)
 	}
 
@@ -510,7 +510,7 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateRun legacy running: %v", err)
 	}
-	resLeg, err := store.CancelM3Run(ctx, ports.CancelM3RunParams{
+	resLeg, err := store.CancelRun(ctx, ports.CancelRunParams{
 		TenantID:     identity.SoloLocalTenantUUID,
 		RunID:        legRunningID,
 		Reason:       "legacy stop",
@@ -523,6 +523,6 @@ func TestRunControlStore_CancelM3RunTransitionsAndTerminalPolicy(t *testing.T) {
 		},
 	})
 	if err != nil || resLeg.SettledAtRunSeq != 3 || !resLeg.EventEmitted {
-		t.Fatalf("CancelM3Run legacy running = (%+v, %v)", resLeg, err)
+		t.Fatalf("CancelRun legacy running = (%+v, %v)", resLeg, err)
 	}
 }

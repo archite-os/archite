@@ -37,7 +37,7 @@ func startE2EServer(t *testing.T, busBuf int) *e2eEnv {
 	dbPath := filepath.Join(root, "core.db")
 
 	cfg := config.Config{
-		Version:         "e2e-m3.5",
+		Version:         "e2e-session-stream",
 		SocketPath:      sockPath,
 		CoreDBPath:      dbPath,
 		ShutdownTimeout: 5 * time.Second,
@@ -592,7 +592,7 @@ func TestSessionStreamE2E_OutOfWindowPurgedReplayAndSlowClientIsolation(t *testi
 	// Create run with an expired replay event at seq=1 and retained event at seq=2.
 	runID := e2eUUIDv7(t, 7001)
 	raw1 := marshalLargeRunStateEvent(t, runID, 1, "expired")
-	if _, err := env.runtime.Store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := env.runtime.Store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.SoloLocalTenantUUID,
 		RunID:            runID,
 		EventID:          e2eUUIDv7(t, 7002),
@@ -604,7 +604,7 @@ func TestSessionStreamE2E_OutOfWindowPurgedReplayAndSlowClientIsolation(t *testi
 		MaxOutboxPending: 1000,
 		ServerEventBytes: raw1,
 	}); err != nil {
-		t.Fatalf("CreateM3Run: %v", err)
+		t.Fatalf("CreateRunSummary: %v", err)
 	}
 	nowUs := time.Now().UTC().UnixMicro()
 	raw2 := marshalLargeRunStateEvent(t, runID, 2, "retained")

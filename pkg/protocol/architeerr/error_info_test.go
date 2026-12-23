@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
-func TestRoundtripAllM3Reasons(t *testing.T) {
+func TestRoundtripAllReasons(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {

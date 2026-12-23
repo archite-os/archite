@@ -121,7 +121,7 @@ func (m *mockSessionStream) recvServer(t *testing.T, timeout time.Duration) *arc
 	}
 }
 
-func newDirectM3Server(t *testing.T, busBuf int) (*sqlite.DB, *sqlite.ControlPlaneStore, *eventbus.Bus, *m3ServiceServer) {
+func newDirectServiceServer(t *testing.T, busBuf int) (*sqlite.DB, *sqlite.ControlPlaneStore, *eventbus.Bus, *architeuthisServer) {
 	t.Helper()
 	ctx := t.Context()
 	dbPath := filepath.Join(t.TempDir(), "core.db")
@@ -145,7 +145,7 @@ func newDirectM3Server(t *testing.T, busBuf int) (*sqlite.DB, *sqlite.ControlPla
 	t.Cleanup(func() { _ = bus.Close() })
 
 	nowFn := func() time.Time { return time.UnixMicro(1_700_000_000_000_000).UTC() }
-	srv := &m3ServiceServer{
+	srv := &architeuthisServer{
 		idempExec:        NewIdempotencyExecutor(store, nowFn),
 		runStore:         store,
 		snapshotStore:    store,
@@ -189,7 +189,7 @@ func marshalNodeStateEvent(t *testing.T, runID identity.BinaryUUID, seq int64, n
 }
 
 func TestSessionStream_ConcurrentSendSafetyValidationResubscribeAndSendErr(t *testing.T) {
-	_, store, bus, srv := newDirectM3Server(t, 128)
+	_, store, bus, srv := newDirectServiceServer(t, 128)
 	principal := soloPrincipalForTest(t)
 	ctx := identity.WithPrincipal(t.Context(), principal)
 
@@ -214,7 +214,7 @@ func TestSessionStream_ConcurrentSendSafetyValidationResubscribeAndSendErr(t *te
 
 	// Also create a foreign-tenant run to verify tenant isolation in SubscribeRun.
 	foreignRunID := mustTestUUIDv7(t, 901)
-	if _, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.PlatformTenantUUID,
 		RunID:            foreignRunID,
 		ScopeID:          "repo/foreign",
@@ -223,7 +223,7 @@ func TestSessionStream_ConcurrentSendSafetyValidationResubscribeAndSendErr(t *te
 		OccurredAtUs:     1_700_000_000_000_000,
 		ServerEventBytes: []byte("foreign"),
 	}); err != nil {
-		t.Fatalf("CreateM3Run foreign: %v", err)
+		t.Fatalf("CreateRunSummary foreign: %v", err)
 	}
 
 	streamCtx, cancelStream := context.WithCancel(t.Context())
@@ -439,7 +439,7 @@ func TestSessionStream_ConcurrentSendSafetyValidationResubscribeAndSendErr(t *te
 }
 
 func TestSessionStream_ReplayBatchPaginationAndZeroEventRunBounds(t *testing.T) {
-	db, store, bus, srv := newDirectM3Server(t, 64)
+	db, store, bus, srv := newDirectServiceServer(t, 64)
 	principal := soloPrincipalForTest(t)
 	ctx := identity.WithPrincipal(t.Context(), principal)
 
@@ -563,7 +563,7 @@ func TestSessionStream_ReplayBatchPaginationAndZeroEventRunBounds(t *testing.T) 
 }
 
 func TestSessionStream_SlowSubscriberIsolationAndUnsubscribeUnderStall(t *testing.T) {
-	_, _, bus, srv := newDirectM3Server(t, 2)
+	_, _, bus, srv := newDirectServiceServer(t, 2)
 	principal := soloPrincipalForTest(t)
 	ctx := identity.WithPrincipal(t.Context(), principal)
 

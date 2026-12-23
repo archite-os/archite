@@ -19,7 +19,7 @@ func TestSnapshotStore_PaginationOrderLegacyFallbackAndIsolation(t *testing.T) {
 
 	ts := int64(1_700_000_000_000_000)
 	runID := mustUUIDv7(t, 801)
-	if _, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.SoloLocalTenantUUID,
 		RunID:            runID,
 		ScopeID:          "repo/snap",
@@ -28,7 +28,7 @@ func TestSnapshotStore_PaginationOrderLegacyFallbackAndIsolation(t *testing.T) {
 		OccurredAtUs:     ts,
 		ServerEventBytes: []byte("ev-1"),
 	}); err != nil {
-		t.Fatalf("CreateM3Run: %v", err)
+		t.Fatalf("CreateRunSummary: %v", err)
 	}
 
 	// Empty nodes run returns HasMore=false and NextRunSeq=2.
@@ -162,7 +162,7 @@ func TestSnapshotStore_PaginationOrderLegacyFallbackAndIsolation(t *testing.T) {
 		t.Fatalf("GetSnapshotNextPage(after=last) = %+v, want 0 nodes HasMore=false", pastEnd)
 	}
 
-	// Legacy M1/M2 run with run_state='' falls back deterministically from status.
+	// Legacy run with run_state='' falls back deterministically from status.
 	legRunID := mustUUIDv7(t, 880)
 	if _, err := store.CreateRun(ctx, ports.CreateRunParams{
 		TenantID:    identity.SoloLocalTenantUUID,
@@ -196,7 +196,7 @@ func TestSnapshotStore_LimitDefaultsClampAndConcurrentReads(t *testing.T) {
 
 	ts := int64(1_700_000_000_000_000)
 	runID := mustUUIDv7(t, 901)
-	if _, err := store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.SoloLocalTenantUUID,
 		RunID:            runID,
 		ScopeID:          "repo/big",
@@ -205,7 +205,7 @@ func TestSnapshotStore_LimitDefaultsClampAndConcurrentReads(t *testing.T) {
 		OccurredAtUs:     ts,
 		ServerEventBytes: []byte("ev"),
 	}); err != nil {
-		t.Fatalf("CreateM3Run: %v", err)
+		t.Fatalf("CreateRunSummary: %v", err)
 	}
 
 	// Bulk-insert 1005 nodes inside one write TX for speed.

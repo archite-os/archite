@@ -79,7 +79,7 @@ func startSnapshotTestServer(t *testing.T, pageTokenKey []byte) *snapshotTestEnv
 	})
 
 	srv := New(Config{
-		Version:           "test-m3.4",
+		Version:           "test-snapshot",
 		ShutdownTimeout:   5 * time.Second,
 		ReadyCheck:        db.PingContext,
 		ControlPlaneStore: store,
@@ -328,7 +328,7 @@ func TestSyncRunSnapshot_PageSizeBoundsAndResyncRequiredErrors(t *testing.T) {
 	}
 
 	foreignRunID := mustTestUUIDv7(t, 401)
-	if _, err := env.store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := env.store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.PlatformTenantUUID,
 		RunID:            foreignRunID,
 		ScopeID:          "repo/foreign",
@@ -337,7 +337,7 @@ func TestSyncRunSnapshot_PageSizeBoundsAndResyncRequiredErrors(t *testing.T) {
 		OccurredAtUs:     env.clock.Load(),
 		ServerEventBytes: []byte("foreign"),
 	}); err != nil {
-		t.Fatalf("CreateM3Run foreign: %v", err)
+		t.Fatalf("CreateRunSummary foreign: %v", err)
 	}
 
 	// Bulk-insert 1005 nodes into run1 inside one write TX.
@@ -513,7 +513,7 @@ func TestSyncRunSnapshot_CrossTenantAndEphemeralKeyRestart(t *testing.T) {
 	}, grpc.WaitForReady(true))
 	assertResyncRequired(t, crossBootErr, "ephemeral key rotation across server restart")
 
-	// Cross-tenant token rejection via direct m3ServiceServer handler call.
+	// Cross-tenant token rejection via direct architeuthisServer handler call.
 	codec, err := newSnapshotPageTokenCodec(key)
 	if err != nil {
 		t.Fatalf("codec: %v", err)
@@ -527,7 +527,7 @@ func TestSyncRunSnapshot_CrossTenantAndEphemeralKeyRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Sign foreign tenant token: %v", err)
 	}
-	srvDirect := &m3ServiceServer{
+	srvDirect := &architeuthisServer{
 		snapshotStore: env1.store,
 		pageTokenKey:  key,
 		now:           func() time.Time { return time.UnixMicro(env1.clock.Load()).UTC() },

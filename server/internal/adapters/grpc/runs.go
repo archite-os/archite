@@ -11,7 +11,6 @@ import (
 
 	"github.com/archite-os/archite/pkg/protocol/architeerr"
 	architev1 "github.com/archite-os/archite/pkg/protocol/gen/archite/v1"
-	"github.com/archite-os/archite/server/internal/adapters/eventbus"
 	"github.com/archite-os/archite/server/internal/domain/identity"
 	"github.com/archite-os/archite/server/internal/ports"
 	"google.golang.org/grpc/codes"
@@ -27,19 +26,7 @@ const (
 	listRunsTokenSize         = 1 + 8 + 16
 )
 
-type m3ServiceServer struct {
-	architeuthisServer
-	idempExec        *IdempotencyExecutor
-	runStore         ports.RunControlStore
-	snapshotStore    ports.SnapshotStore
-	eventBus         *eventbus.Bus
-	replayRetention  time.Duration
-	maxOutboxPending int64
-	pageTokenKey     []byte
-	now              func() time.Time
-}
-
-func (s *m3ServiceServer) StartRun(ctx context.Context, req *architev1.StartRunRequest) (*architev1.StartRunResponse, error) {
+func (s *architeuthisServer) StartRun(ctx context.Context, req *architev1.StartRunRequest) (*architev1.StartRunResponse, error) {
 	if s.runStore == nil {
 		return nil, status.Error(codes.Internal, "run control store is not configured")
 	}
@@ -106,7 +93,7 @@ func (s *m3ServiceServer) StartRun(ctx context.Context, req *architev1.StartRunR
 				return nil, nil, status.Errorf(codes.Internal, "marshal server event: %v", err)
 			}
 
-			if _, err := s.runStore.CreateM3Run(txCtx, ports.CreateM3RunParams{
+			if _, err := s.runStore.CreateRunSummary(txCtx, ports.CreateRunSummaryParams{
 				TenantID:         principal.TenantID,
 				RunID:            runID,
 				EventID:          eventID,
@@ -131,7 +118,7 @@ func (s *m3ServiceServer) StartRun(ctx context.Context, req *architev1.StartRunR
 	)
 }
 
-func (s *m3ServiceServer) GetRunStatus(ctx context.Context, req *architev1.GetRunStatusRequest) (*architev1.GetRunStatusResponse, error) {
+func (s *architeuthisServer) GetRunStatus(ctx context.Context, req *architev1.GetRunStatusRequest) (*architev1.GetRunStatusResponse, error) {
 	if s.runStore == nil {
 		return nil, status.Error(codes.Internal, "run control store is not configured")
 	}
@@ -154,7 +141,7 @@ func (s *m3ServiceServer) GetRunStatus(ctx context.Context, req *architev1.GetRu
 	}, nil
 }
 
-func (s *m3ServiceServer) ListRuns(ctx context.Context, req *architev1.ListRunsRequest) (*architev1.ListRunsResponse, error) {
+func (s *architeuthisServer) ListRuns(ctx context.Context, req *architev1.ListRunsRequest) (*architev1.ListRunsResponse, error) {
 	if s.runStore == nil {
 		return nil, status.Error(codes.Internal, "run control store is not configured")
 	}
@@ -229,7 +216,7 @@ func (s *m3ServiceServer) ListRuns(ctx context.Context, req *architev1.ListRunsR
 	}, nil
 }
 
-func (s *m3ServiceServer) CancelRun(ctx context.Context, req *architev1.CancelRunRequest) (*architev1.CancelRunResponse, error) {
+func (s *architeuthisServer) CancelRun(ctx context.Context, req *architev1.CancelRunRequest) (*architev1.CancelRunResponse, error) {
 	if s.runStore == nil {
 		return nil, status.Error(codes.Internal, "run control store is not configured")
 	}
@@ -263,7 +250,7 @@ func (s *m3ServiceServer) CancelRun(ctx context.Context, req *architev1.CancelRu
 				nowUs = now.UnixMicro()
 			}
 
-			res, err := s.runStore.CancelM3Run(txCtx, ports.CancelM3RunParams{
+			res, err := s.runStore.CancelRun(txCtx, ports.CancelRunParams{
 				TenantID:        principal.TenantID,
 				RunID:           runID,
 				Reason:          req.GetReason(),
@@ -312,7 +299,7 @@ func (s *m3ServiceServer) CancelRun(ctx context.Context, req *architev1.CancelRu
 	)
 }
 
-func (s *m3ServiceServer) notifyOutbox() {
+func (s *architeuthisServer) notifyOutbox() {
 	if notifier, ok := s.runStore.(interface{ NotifyOutbox() }); ok {
 		notifier.NotifyOutbox()
 	}

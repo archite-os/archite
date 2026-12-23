@@ -1,4 +1,4 @@
--- name: CreateM3Run :one
+-- name: CreateRunSummary :one
 INSERT INTO runs (
     tenant_id,
     run_id,

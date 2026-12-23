@@ -8,65 +8,7 @@ import (
 	"github.com/archite-os/archite/server/internal/domain/identity"
 )
 
-const (
-	IdempotencyTTL       = 24 * time.Hour
-	MaxIdempotencyKeyLen = 256
-
-	DefaultSnapshotPageSize = 200
-	MaxSnapshotPageSize     = 1000
-)
-
-var (
-	ErrIdempotencyConflict    = errors.New("idempotency key conflict")
-	ErrIdempotencyInProgress  = errors.New("idempotency key in progress")
-	ErrRunTerminalNotCancel   = errors.New("run is already in a non-cancellable terminal state")
-)
-
-type IdempotencyStatus string
-
-const (
-	IdempotencyStatusInProgress IdempotencyStatus = "IN_PROGRESS"
-	IdempotencyStatusCompleted  IdempotencyStatus = "COMPLETED"
-)
-
-type IdempotencyKey struct {
-	TenantID       identity.TenantID
-	OperatorID     identity.OperatorID
-	RPCMethod      string
-	IdempotencyKey string
-}
-
-type IdempotencyRecord struct {
-	Key              IdempotencyKey
-	Status           IdempotencyStatus
-	RequestJCSSHA256 string
-	ResponseBytes    []byte
-	CreatedAtUs      int64
-	ExpiresAtUs      int64
-}
-
-type IdempotentTxParams struct {
-	Key              IdempotencyKey
-	RequestJCSSHA256 string
-	NowUs            int64
-	TTL              time.Duration // <= 0 defaults to IdempotencyTTL (24h).
-}
-
-type IdempotentTxResult struct {
-	Replayed      bool
-	ResponseBytes []byte
-}
-
-// IdempotencyStore persists RPC idempotency keys and executes handlers atomically with COMPLETED writes.
-type IdempotencyStore interface {
-	GetIdempotencyKey(ctx context.Context, key IdempotencyKey) (IdempotencyRecord, error)
-	// ExecuteIdempotent runs fn inside an atomic write transaction and invokes postCommit strictly after commit when !Replayed.
-	ExecuteIdempotent(
-		ctx context.Context,
-		params IdempotentTxParams,
-		fn func(txCtx context.Context) (responseBytes []byte, postCommit func(), err error),
-	) (IdempotentTxResult, error)
-}
+var ErrRunTerminalNotCancel = errors.New("run is already in a non-cancellable terminal state")
 
 type RunState string
 
@@ -109,7 +51,7 @@ type RunReplayBounds struct {
 	MinRetainedRunSeq int64
 }
 
-type CreateM3RunParams struct {
+type CreateRunSummaryParams struct {
 	TenantID         identity.TenantID
 	RunID            identity.BinaryUUID
 	EventID          identity.BinaryUUID
@@ -136,7 +78,7 @@ type ListRunsSummaryPage struct {
 	NextCursor *RunCursor
 }
 
-type CancelM3RunParams struct {
+type CancelRunParams struct {
 	TenantID        identity.TenantID
 	RunID           identity.BinaryUUID
 	Reason          string
@@ -145,33 +87,16 @@ type CancelM3RunParams struct {
 	BuildEvent      func(runSeq int64, prevState RunState) (eventID identity.BinaryUUID, serverEventBytes []byte, err error)
 }
 
-type CancelM3RunResult struct {
+type CancelRunResult struct {
 	State           RunState
 	SettledAtRunSeq int64
 	EventEmitted    bool
 }
 
 type RunControlStore interface {
-	CreateM3Run(ctx context.Context, params CreateM3RunParams) (RunSummary, error)
+	CreateRunSummary(ctx context.Context, params CreateRunSummaryParams) (RunSummary, error)
 	GetRunSummary(ctx context.Context, tenantID identity.TenantID, runID identity.BinaryUUID) (RunSummary, error)
 	ListRunsSummary(ctx context.Context, filter ListRunsSummaryFilter) (ListRunsSummaryPage, error)
-	CancelM3Run(ctx context.Context, params CancelM3RunParams) (CancelM3RunResult, error)
+	CancelRun(ctx context.Context, params CancelRunParams) (CancelRunResult, error)
 	GetRunReplayBounds(ctx context.Context, tenantID identity.TenantID, runID identity.BinaryUUID) (RunReplayBounds, error)
-}
-
-type SnapshotPage1 struct {
-	Summary RunSummary
-	Nodes   []Node
-	HasMore bool
-}
-
-type SnapshotNextPage struct {
-	MinRetainedRunSeq int64
-	Nodes             []Node
-	HasMore           bool
-}
-
-type SnapshotStore interface {
-	GetSnapshotPage1(ctx context.Context, tenantID identity.TenantID, runID identity.BinaryUUID, limit int) (SnapshotPage1, error)
-	GetSnapshotNextPage(ctx context.Context, tenantID identity.TenantID, runID identity.BinaryUUID, afterNodeID identity.BinaryUUID, limit int) (SnapshotNextPage, error)
 }

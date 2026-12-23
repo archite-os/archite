@@ -90,8 +90,8 @@ type failingRunControlStore struct {
 }
 
 // ReplayAfter is delegated to a separate store because ports.RunControlStore
-// does not embed ReplayAfter (it exposes CreateM3Run, GetRunSummary,
-// ListRunsSummary, CancelM3Run, GetRunReplayBounds). The wrapped RunControlStore
+// does not embed ReplayAfter (it exposes CreateRunSummary, GetRunSummary,
+// ListRunsSummary, CancelRun, GetRunReplayBounds). The wrapped RunControlStore
 // is intentionally bypassed here; if RunControlStore ever gains ReplayAfter,
 // this delegation must be switched to s.RunControlStore.ReplayAfter to avoid
 // silently short-circuiting the decorator chain.
@@ -99,8 +99,8 @@ func (s *failingRunControlStore) ReplayAfter(ctx context.Context, params ports.R
 	return s.replay.ReplayAfter(ctx, params)
 }
 
-func (s *failingRunControlStore) CreateM3Run(ctx context.Context, params ports.CreateM3RunParams) (ports.RunSummary, error) {
-	summary, err := s.RunControlStore.CreateM3Run(ctx, params)
+func (s *failingRunControlStore) CreateRunSummary(ctx context.Context, params ports.CreateRunSummaryParams) (ports.RunSummary, error) {
+	summary, err := s.RunControlStore.CreateRunSummary(ctx, params)
 	if err != nil {
 		return summary, err
 	}
@@ -308,7 +308,7 @@ func seedForeignTenantAndRun(t *testing.T, env *acceptanceEnv, now time.Time) (i
 	if err != nil {
 		t.Fatalf("NewUUIDv7At: %v", err)
 	}
-	if _, err := env.store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := env.store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:      tenantID,
 		RunID:         runID,
 		ScopeID:       "foreign-scope",
@@ -316,7 +316,7 @@ func seedForeignTenantAndRun(t *testing.T, env *acceptanceEnv, now time.Time) (i
 		EffectiveTier: ports.ExecutionTierStandard,
 		OccurredAtUs:  nowUs,
 	}); err != nil {
-		t.Fatalf("CreateM3Run(foreign): %v", err)
+		t.Fatalf("CreateRunSummary(foreign): %v", err)
 	}
 	return tenantID, runID
 }

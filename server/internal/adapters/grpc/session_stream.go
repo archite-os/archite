@@ -37,7 +37,7 @@ type runSubState struct {
 	doneCh chan struct{}
 }
 
-func (s *m3ServiceServer) SessionStream(stream grpc.BidiStreamingServer[architev1.ClientEvent, architev1.ServerEvent]) error {
+func (s *architeuthisServer) SessionStream(stream grpc.BidiStreamingServer[architev1.ClientEvent, architev1.ServerEvent]) error {
 	if s.runStore == nil {
 		return status.Error(codes.Internal, "run control store is not configured")
 	}
@@ -253,7 +253,7 @@ func (s *m3ServiceServer) SessionStream(stream grpc.BidiStreamingServer[architev
 	return recvErr
 }
 
-func (s *m3ServiceServer) handleSubscribeRun(
+func (s *architeuthisServer) handleSubscribeRun(
 	subsCtx context.Context,
 	principal identity.Principal,
 	rr replayReader,
@@ -338,7 +338,7 @@ func handleUnsubscribeRun(
 	removeAndWaitSub(subsMu, subs, runID)
 }
 
-func (s *m3ServiceServer) handleSubmitPrompt(
+func (s *architeuthisServer) handleSubmitPrompt(
 	ctx context.Context,
 	principal identity.Principal,
 	rr replayReader,
@@ -392,7 +392,7 @@ func (s *m3ServiceServer) handleSubmitPrompt(
 	})
 }
 
-func (s *m3ServiceServer) runSubscription(
+func (s *architeuthisServer) runSubscription(
 	subCtx context.Context,
 	state *runSubState,
 	tenantID identity.TenantID,

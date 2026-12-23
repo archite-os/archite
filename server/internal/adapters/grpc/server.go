@@ -132,16 +132,16 @@ func New(cfg Config, logger *slog.Logger) *Server {
 		pageTokenKey = codec.key
 	}
 
-	architev1.RegisterArchiteuthisServiceServer(srv, &m3ServiceServer{
-		architeuthisServer: architeuthisServer{version: version},
-		idempExec:          NewIdempotencyExecutor(idemStore, nowFn),
-		runStore:           runStore,
-		snapshotStore:      snapshotStore,
-		eventBus:           cfg.EventBus,
-		replayRetention:    replayRetention,
-		maxOutboxPending:   maxPending,
-		pageTokenKey:       pageTokenKey,
-		now:                nowFn,
+	architev1.RegisterArchiteuthisServiceServer(srv, &architeuthisServer{
+		version:          version,
+		idempExec:        NewIdempotencyExecutor(idemStore, nowFn),
+		runStore:         runStore,
+		snapshotStore:    snapshotStore,
+		eventBus:         cfg.EventBus,
+		replayRetention:  replayRetention,
+		maxOutboxPending: maxPending,
+		pageTokenKey:     pageTokenKey,
+		now:              nowFn,
 	})
 	healthSrv.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	grpc_health_v1.RegisterHealthServer(srv, &readinessHealthServer{

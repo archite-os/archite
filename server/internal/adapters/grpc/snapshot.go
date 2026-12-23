@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func (s *m3ServiceServer) SyncRunSnapshot(ctx context.Context, req *architev1.SyncRunSnapshotRequest) (*architev1.SyncRunSnapshotResponse, error) {
+func (s *architeuthisServer) SyncRunSnapshot(ctx context.Context, req *architev1.SyncRunSnapshotRequest) (*architev1.SyncRunSnapshotResponse, error) {
 	if s.snapshotStore == nil {
 		return nil, status.Error(codes.Internal, "snapshot store is not configured")
 	}

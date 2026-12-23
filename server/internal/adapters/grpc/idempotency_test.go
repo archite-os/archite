@@ -202,7 +202,7 @@ func TestExecuteIdempotent_MiddlewareFlow(t *testing.T) {
 	reqA := &architev1.StartRunRequest{
 		IdempotencyKey: "k-start-1",
 		ScopeId:        "repo/app",
-		Objective:      "ship m3",
+		Objective:      "ship run control",
 		RequestedTier:  architev1.ExecutionTier_EXECUTION_TIER_STANDARD,
 	}
 	runID1, err := identity.NewUUIDv7At(now)

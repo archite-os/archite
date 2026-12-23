@@ -12,7 +12,7 @@ import (
 )
 
 func TestSessionStream_RecvControlPathNeverDeadlocksWhenSendStalls(t *testing.T) {
-	_, store, _, srv := newDirectM3Server(t, 64)
+	_, store, _, srv := newDirectServiceServer(t, 64)
 	principal := soloPrincipalForTest(t)
 	ctx := identity.WithPrincipal(t.Context(), principal)
 

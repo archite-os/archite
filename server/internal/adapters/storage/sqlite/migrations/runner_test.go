@@ -1050,7 +1050,7 @@ func TestMigrate0003IdempotentAndStrict(t *testing.T) {
 	}
 }
 
-func TestIdempotencyAndRunsM3CheckConstraints(t *testing.T) {
+func TestIdempotencyAndRunsCheckConstraints(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 

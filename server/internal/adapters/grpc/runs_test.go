@@ -87,7 +87,7 @@ func startRunTestServer(t *testing.T, maxOutboxPending int64, storeOpts ...sqlit
 	})
 
 	srv := New(Config{
-		Version:           "test-m3.3",
+		Version:           "test-run-control",
 		ShutdownTimeout:   5 * time.Second,
 		ReadyCheck:        db.PingContext,
 		ControlPlaneStore: store,
@@ -223,7 +223,7 @@ func TestUnaryRunAPIs_FullLifecycleOverUnixSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewUUIDv7: %v", err)
 	}
-	if _, err := env.store.CreateM3Run(ctx, ports.CreateM3RunParams{
+	if _, err := env.store.CreateRunSummary(ctx, ports.CreateRunSummaryParams{
 		TenantID:         identity.PlatformTenantUUID,
 		RunID:            foreignID,
 		ScopeID:          "repo/api",
@@ -241,7 +241,7 @@ func TestUnaryRunAPIs_FullLifecycleOverUnixSocket(t *testing.T) {
 		t.Fatalf("invalid run_id GetRunStatus code = %v, want InvalidArgument", status.Code(err))
 	}
 
-	// 6. Seed additional runs for ListRuns keyset pagination and filters (including legacy M1/M2 fallback).
+	// 6. Seed additional runs for ListRuns keyset pagination and filters (including legacy status fallback).
 	env.clock.Add(1000)
 	startResp2, err := env.client.StartRun(ctx, &architev1.StartRunRequest{
 		IdempotencyKey: "start-2",
@@ -348,10 +348,10 @@ func TestUnaryRunAPIs_FullLifecycleOverUnixSocket(t *testing.T) {
 		t.Fatalf("CancelRunResponse = %+v, want {CANCELLED, 2}", cancelResp)
 	}
 	// Wakeup contract: every event-emitting write fires exactly one wakeup.
-	// Here: StartRun #1 + StartRun #2 + StartRun #3 (3) + foreign CreateM3Run (1)
+	// Here: StartRun #1 + StartRun #2 + StartRun #3 (3) + foreign CreateRunSummary (1)
 	// + CancelRun #1 (1) = 5. CancelRun #2 (idempotent CANCELLED->CANCELLED) does
 	// NOT emit an event and must NOT fire a wakeup — hence still 5 after it.
-	if env.wake.Load() != 5 { // 3 StartRun + 1 foreign CreateM3Run + 1 CancelRun
+	if env.wake.Load() != 5 { // 3 StartRun + 1 foreign CreateRunSummary + 1 CancelRun
 		t.Fatalf("wakeups = %d, want 5", env.wake.Load())
 	}
 
@@ -605,7 +605,7 @@ func TestUnaryRunAPIs_ValidationBackpressureInProgressAndRollback(t *testing.T) 
 		t.Fatalf("first concurrent StartRun err: %v", err)
 	}
 
-	// Mid-TX rollback after CreateM3Run leaves ZERO runs row and ZERO COMPLETED idempotency row.
+	// Mid-TX rollback after CreateRunSummary leaves ZERO runs row and ZERO COMPLETED idempotency row.
 	var failAfterCreate atomic.Bool
 	failAfterCreate.Store(true)
 	blockingStore.afterCreateErr = func() error {
@@ -655,11 +655,11 @@ type blockingRunControlStore struct {
 	lastLimit      int
 }
 
-func (b *blockingRunControlStore) CreateM3Run(ctx context.Context, params ports.CreateM3RunParams) (ports.RunSummary, error) {
+func (b *blockingRunControlStore) CreateRunSummary(ctx context.Context, params ports.CreateRunSummaryParams) (ports.RunSummary, error) {
 	if b.onCreate != nil {
 		b.onCreate(ctx)
 	}
-	summary, err := b.RunControlStore.CreateM3Run(ctx, params)
+	summary, err := b.RunControlStore.CreateRunSummary(ctx, params)
 	if err != nil {
 		return summary, err
 	}
