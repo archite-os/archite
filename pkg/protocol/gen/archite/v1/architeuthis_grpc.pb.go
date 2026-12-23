@@ -20,6 +20,12 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	ArchiteuthisService_GetServerCapabilities_FullMethodName = "/archite.v1.ArchiteuthisService/GetServerCapabilities"
+	ArchiteuthisService_StartRun_FullMethodName              = "/archite.v1.ArchiteuthisService/StartRun"
+	ArchiteuthisService_GetRunStatus_FullMethodName          = "/archite.v1.ArchiteuthisService/GetRunStatus"
+	ArchiteuthisService_ListRuns_FullMethodName              = "/archite.v1.ArchiteuthisService/ListRuns"
+	ArchiteuthisService_CancelRun_FullMethodName             = "/archite.v1.ArchiteuthisService/CancelRun"
+	ArchiteuthisService_SyncRunSnapshot_FullMethodName       = "/archite.v1.ArchiteuthisService/SyncRunSnapshot"
+	ArchiteuthisService_SessionStream_FullMethodName         = "/archite.v1.ArchiteuthisService/SessionStream"
 )
 
 // ArchiteuthisServiceClient is the client API for ArchiteuthisService service.
@@ -27,6 +33,14 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ArchiteuthisServiceClient interface {
 	GetServerCapabilities(ctx context.Context, in *GetServerCapabilitiesRequest, opts ...grpc.CallOption) (*GetServerCapabilitiesResponse, error)
+	StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*StartRunResponse, error)
+	GetRunStatus(ctx context.Context, in *GetRunStatusRequest, opts ...grpc.CallOption) (*GetRunStatusResponse, error)
+	ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*ListRunsResponse, error)
+	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error)
+	SyncRunSnapshot(ctx context.Context, in *SyncRunSnapshotRequest, opts ...grpc.CallOption) (*SyncRunSnapshotResponse, error)
+	// buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	SessionStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ClientEvent, ServerEvent], error)
 }
 
 type architeuthisServiceClient struct {
@@ -47,11 +61,82 @@ func (c *architeuthisServiceClient) GetServerCapabilities(ctx context.Context, i
 	return out, nil
 }
 
+func (c *architeuthisServiceClient) StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*StartRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StartRunResponse)
+	err := c.cc.Invoke(ctx, ArchiteuthisService_StartRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *architeuthisServiceClient) GetRunStatus(ctx context.Context, in *GetRunStatusRequest, opts ...grpc.CallOption) (*GetRunStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRunStatusResponse)
+	err := c.cc.Invoke(ctx, ArchiteuthisService_GetRunStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *architeuthisServiceClient) ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*ListRunsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListRunsResponse)
+	err := c.cc.Invoke(ctx, ArchiteuthisService_ListRuns_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *architeuthisServiceClient) CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelRunResponse)
+	err := c.cc.Invoke(ctx, ArchiteuthisService_CancelRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *architeuthisServiceClient) SyncRunSnapshot(ctx context.Context, in *SyncRunSnapshotRequest, opts ...grpc.CallOption) (*SyncRunSnapshotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncRunSnapshotResponse)
+	err := c.cc.Invoke(ctx, ArchiteuthisService_SyncRunSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *architeuthisServiceClient) SessionStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ClientEvent, ServerEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ArchiteuthisService_ServiceDesc.Streams[0], ArchiteuthisService_SessionStream_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ClientEvent, ServerEvent]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ArchiteuthisService_SessionStreamClient = grpc.BidiStreamingClient[ClientEvent, ServerEvent]
+
 // ArchiteuthisServiceServer is the server API for ArchiteuthisService service.
 // All implementations must embed UnimplementedArchiteuthisServiceServer
 // for forward compatibility.
 type ArchiteuthisServiceServer interface {
 	GetServerCapabilities(context.Context, *GetServerCapabilitiesRequest) (*GetServerCapabilitiesResponse, error)
+	StartRun(context.Context, *StartRunRequest) (*StartRunResponse, error)
+	GetRunStatus(context.Context, *GetRunStatusRequest) (*GetRunStatusResponse, error)
+	ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error)
+	CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error)
+	SyncRunSnapshot(context.Context, *SyncRunSnapshotRequest) (*SyncRunSnapshotResponse, error)
+	// buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	SessionStream(grpc.BidiStreamingServer[ClientEvent, ServerEvent]) error
 	mustEmbedUnimplementedArchiteuthisServiceServer()
 }
 
@@ -64,6 +149,24 @@ type UnimplementedArchiteuthisServiceServer struct{}
 
 func (UnimplementedArchiteuthisServiceServer) GetServerCapabilities(context.Context, *GetServerCapabilitiesRequest) (*GetServerCapabilitiesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetServerCapabilities not implemented")
+}
+func (UnimplementedArchiteuthisServiceServer) StartRun(context.Context, *StartRunRequest) (*StartRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartRun not implemented")
+}
+func (UnimplementedArchiteuthisServiceServer) GetRunStatus(context.Context, *GetRunStatusRequest) (*GetRunStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRunStatus not implemented")
+}
+func (UnimplementedArchiteuthisServiceServer) ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListRuns not implemented")
+}
+func (UnimplementedArchiteuthisServiceServer) CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelRun not implemented")
+}
+func (UnimplementedArchiteuthisServiceServer) SyncRunSnapshot(context.Context, *SyncRunSnapshotRequest) (*SyncRunSnapshotResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncRunSnapshot not implemented")
+}
+func (UnimplementedArchiteuthisServiceServer) SessionStream(grpc.BidiStreamingServer[ClientEvent, ServerEvent]) error {
+	return status.Error(codes.Unimplemented, "method SessionStream not implemented")
 }
 func (UnimplementedArchiteuthisServiceServer) mustEmbedUnimplementedArchiteuthisServiceServer() {}
 func (UnimplementedArchiteuthisServiceServer) testEmbeddedByValue()                             {}
@@ -104,6 +207,103 @@ func _ArchiteuthisService_GetServerCapabilities_Handler(srv interface{}, ctx con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ArchiteuthisService_StartRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ArchiteuthisServiceServer).StartRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ArchiteuthisService_StartRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ArchiteuthisServiceServer).StartRun(ctx, req.(*StartRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ArchiteuthisService_GetRunStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRunStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ArchiteuthisServiceServer).GetRunStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ArchiteuthisService_GetRunStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ArchiteuthisServiceServer).GetRunStatus(ctx, req.(*GetRunStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ArchiteuthisService_ListRuns_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListRunsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ArchiteuthisServiceServer).ListRuns(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ArchiteuthisService_ListRuns_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ArchiteuthisServiceServer).ListRuns(ctx, req.(*ListRunsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ArchiteuthisService_CancelRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ArchiteuthisServiceServer).CancelRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ArchiteuthisService_CancelRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ArchiteuthisServiceServer).CancelRun(ctx, req.(*CancelRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ArchiteuthisService_SyncRunSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncRunSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ArchiteuthisServiceServer).SyncRunSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ArchiteuthisService_SyncRunSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ArchiteuthisServiceServer).SyncRunSnapshot(ctx, req.(*SyncRunSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ArchiteuthisService_SessionStream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(ArchiteuthisServiceServer).SessionStream(&grpc.GenericServerStream[ClientEvent, ServerEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ArchiteuthisService_SessionStreamServer = grpc.BidiStreamingServer[ClientEvent, ServerEvent]
+
 // ArchiteuthisService_ServiceDesc is the grpc.ServiceDesc for ArchiteuthisService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -115,7 +315,34 @@ var ArchiteuthisService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "GetServerCapabilities",
 			Handler:    _ArchiteuthisService_GetServerCapabilities_Handler,
 		},
+		{
+			MethodName: "StartRun",
+			Handler:    _ArchiteuthisService_StartRun_Handler,
+		},
+		{
+			MethodName: "GetRunStatus",
+			Handler:    _ArchiteuthisService_GetRunStatus_Handler,
+		},
+		{
+			MethodName: "ListRuns",
+			Handler:    _ArchiteuthisService_ListRuns_Handler,
+		},
+		{
+			MethodName: "CancelRun",
+			Handler:    _ArchiteuthisService_CancelRun_Handler,
+		},
+		{
+			MethodName: "SyncRunSnapshot",
+			Handler:    _ArchiteuthisService_SyncRunSnapshot_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "SessionStream",
+			Handler:       _ArchiteuthisService_SessionStream_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "archite/v1/architeuthis.proto",
 }

@@ -3,6 +3,7 @@ package identity
 
 import (
 	"crypto/rand"
+	"crypto/sha1" //nolint:gosec // RFC 9562 UUIDv5 mandates SHA-1.
 	"database/sql"
 	"database/sql/driver"
 	"encoding"
@@ -39,6 +40,20 @@ var maxBinaryUUID = BinaryUUID{
 
 // BinaryUUID is a 16-byte big-endian RFC 9562 UUID stored as a SQLite BLOB.
 type BinaryUUID [16]byte
+
+// NewUUIDv5 derives an RFC 9562 UUIDv5 from namespace and name using SHA-1.
+func NewUUIDv5(namespace BinaryUUID, name string) BinaryUUID {
+	h := sha1.New() //nolint:gosec // RFC 9562 UUIDv5 mandates SHA-1.
+	h.Write(namespace[:])
+	h.Write([]byte(name))
+	sum := h.Sum(nil)
+
+	var u BinaryUUID
+	copy(u[:], sum[:16])
+	u[6] = (u[6] & 0x0f) | 0x50
+	u[8] = (u[8] & 0x3f) | 0x80
+	return u
+}
 
 var (
 	_ sql.Scanner             = (*BinaryUUID)(nil)

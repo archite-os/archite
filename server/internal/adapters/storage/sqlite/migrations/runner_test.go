@@ -950,3 +950,217 @@ func TestOutboxAndReplayOnDeleteRestrict(t *testing.T) {
 		t.Fatalf("bottom-up deletion failed: %v", err)
 	}
 }
+
+func TestMigrate0003IdempotentAndStrict(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("first Migrate: %v", err)
+	}
+	if err := SeedSystemTenants(ctx, db); err != nil {
+		t.Fatalf("SeedSystemTenants: %v", err)
+	}
+
+	var v3Name string
+	var firstAppliedAt int64
+	if err := db.Reader().QueryRowContext(
+		ctx,
+		"SELECT name, applied_at_us FROM schema_migrations WHERE version = 3",
+	).Scan(&v3Name, &firstAppliedAt); err != nil {
+		t.Fatalf("query schema_migrations v3: %v", err)
+	}
+	if v3Name != "m3_idempotency_and_runs" {
+		t.Fatalf("v3 migration name = %q, want m3_idempotency_and_runs", v3Name)
+	}
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	var secondAppliedAt int64
+	if err := db.Reader().QueryRowContext(
+		ctx,
+		"SELECT applied_at_us FROM schema_migrations WHERE version = 3",
+	).Scan(&secondAppliedAt); err != nil {
+		t.Fatalf("query schema_migrations v3 after second Migrate: %v", err)
+	}
+	if secondAppliedAt != firstAppliedAt {
+		t.Fatalf("v3 applied_at_us changed on re-run: %d -> %d", firstAppliedAt, secondAppliedAt)
+	}
+
+	var strict int
+	if err := db.Reader().QueryRowContext(
+		ctx,
+		"SELECT strict FROM pragma_table_list WHERE name = 'rpc_idempotency_keys'",
+	).Scan(&strict); err != nil {
+		t.Fatalf("pragma_table_list(rpc_idempotency_keys): %v", err)
+	}
+	if strict != 1 {
+		t.Fatalf("rpc_idempotency_keys strict = %d, want 1", strict)
+	}
+
+	opID, err := identity.DeriveSoloOperatorID("1000")
+	if err != nil {
+		t.Fatalf("DeriveSoloOperatorID: %v", err)
+	}
+	validDigest := strings.Repeat("a", 64)
+
+	err = db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, execErr := tx.ExecContext(
+			ctx,
+			"INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k', 'COMPLETED', ?, X'01', 'bad-int', 100)",
+			identity.SoloLocalTenantUUID,
+			opID,
+			validDigest,
+		)
+		return execErr
+	})
+	if err == nil {
+		t.Fatal("expected STRICT error for non-INTEGER created_at_us, got nil")
+	}
+
+	runID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7: %v", err)
+	}
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, execErr := tx.ExecContext(
+			ctx,
+			"INSERT INTO runs (tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us) VALUES (?, ?, 'pending', 1, 100, 100)",
+			identity.SoloLocalTenantUUID,
+			runID,
+		)
+		return execErr
+	}); err != nil {
+		t.Fatalf("insert baseline run: %v", err)
+	}
+
+	var scopeID, objective, runState string
+	var effectiveTier int64
+	if err := db.Reader().QueryRowContext(
+		ctx,
+		"SELECT scope_id, objective, effective_tier, run_state FROM runs WHERE tenant_id = ? AND run_id = ?",
+		identity.SoloLocalTenantUUID,
+		runID,
+	).Scan(&scopeID, &objective, &effectiveTier, &runState); err != nil {
+		t.Fatalf("query new runs columns: %v", err)
+	}
+	if scopeID != "" || objective != "" || effectiveTier != 1 || runState != "" {
+		t.Fatalf("unexpected defaults: scope=%q obj=%q tier=%d state=%q", scopeID, objective, effectiveTier, runState)
+	}
+}
+
+func TestIdempotencyAndRunsM3CheckConstraints(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if err := SeedSystemTenants(ctx, db); err != nil {
+		t.Fatalf("SeedSystemTenants: %v", err)
+	}
+
+	opID, err := identity.DeriveSoloOperatorID("1000")
+	if err != nil {
+		t.Fatalf("DeriveSoloOperatorID: %v", err)
+	}
+	runID, err := identity.NewUUIDv7()
+	if err != nil {
+		t.Fatalf("NewUUIDv7: %v", err)
+	}
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO runs (tenant_id, run_id, status, next_run_seq, created_at_us, updated_at_us) VALUES (?, ?, 'pending', 1, 100, 100)",
+			identity.SoloLocalTenantUUID,
+			runID,
+		)
+		return err
+	}); err != nil {
+		t.Fatalf("insert baseline run: %v", err)
+	}
+
+	validDigest := strings.Repeat("a", 64)
+	blob15 := make([]byte, 15)
+	textUUID := opID.String()
+
+	cases := []struct {
+		name string
+		sql  string
+		args []any
+	}{
+		{
+			name: "idemp.tenant_id_15_bytes",
+			sql:  "INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k', 'IN_PROGRESS', ?, NULL, 10, 20)",
+			args: []any{blob15, opID, validDigest},
+		},
+		{
+			name: "idemp.operator_id_text",
+			sql:  "INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k', 'IN_PROGRESS', ?, NULL, 10, 20)",
+			args: []any{identity.SoloLocalTenantUUID, textUUID, validDigest},
+		},
+		{
+			name: "idemp.completed_without_response_bytes",
+			sql:  "INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k', 'COMPLETED', ?, NULL, 10, 20)",
+			args: []any{identity.SoloLocalTenantUUID, opID, validDigest},
+		},
+		{
+			name: "idemp.bad_status",
+			sql:  "INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k', 'FAILED', ?, X'01', 10, 20)",
+			args: []any{identity.SoloLocalTenantUUID, opID, validDigest},
+		},
+		{
+			name: "idemp.short_digest",
+			sql:  "INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k', 'COMPLETED', 'abc', X'01', 10, 20)",
+			args: []any{identity.SoloLocalTenantUUID, opID},
+		},
+		{
+			name: "idemp.expires_before_created",
+			sql:  "INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k', 'COMPLETED', ?, X'01', 20, 10)",
+			args: []any{identity.SoloLocalTenantUUID, opID, validDigest},
+		},
+		{
+			name: "runs.invalid_run_state",
+			sql:  "UPDATE runs SET run_state = 'UNKNOWN' WHERE tenant_id = ? AND run_id = ?",
+			args: []any{identity.SoloLocalTenantUUID, runID},
+		},
+		{
+			name: "runs.negative_effective_tier",
+			sql:  "UPDATE runs SET effective_tier = -1 WHERE tenant_id = ? AND run_id = ?",
+			args: []any{identity.SoloLocalTenantUUID, runID},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				_, execErr := tx.ExecContext(ctx, tc.sql, tc.args...)
+				return execErr
+			})
+			if err == nil {
+				t.Fatalf("%s: expected CHECK/STRICT error, got nil", tc.name)
+			}
+		})
+	}
+
+	// ON DELETE RESTRICT on tenants referenced by rpc_idempotency_keys.
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO rpc_idempotency_keys (tenant_id, operator_id, rpc_method, idempotency_key, status, request_jcs_sha256, response_bytes, created_at_us, expires_at_us) VALUES (?, ?, '/m', 'k1', 'COMPLETED', ?, X'01', 10, 20)",
+			identity.SoloLocalTenantUUID,
+			opID,
+			validDigest,
+		)
+		return err
+	}); err != nil {
+		t.Fatalf("insert valid idempotency row: %v", err)
+	}
+	if err := db.WithWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM tenants WHERE tenant_id = ?", identity.SoloLocalTenantUUID)
+		return err
+	}); err == nil {
+		t.Fatal("deleting tenant with idempotency row unexpectedly succeeded")
+	}
+}

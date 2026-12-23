@@ -10,6 +10,7 @@ import (
 	"time"
 
 	architev1 "github.com/archite-os/archite/pkg/protocol/gen/archite/v1"
+	"github.com/archite-os/archite/server/internal/adapters/eventbus"
 	"github.com/archite-os/archite/server/internal/ports"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -17,8 +18,9 @@ import (
 )
 
 const (
-	defaultVersion         = "dev"
-	defaultShutdownTimeout = 5 * time.Second
+	defaultVersion          = "dev"
+	defaultShutdownTimeout  = 5 * time.Second
+	defaultMaxOutboxPending = int64(1024)
 )
 
 type Config struct {
@@ -26,6 +28,14 @@ type Config struct {
 	ShutdownTimeout   time.Duration
 	ReadyCheck        func(context.Context) error
 	ControlPlaneStore ports.ControlPlaneStore
+	ReplayRetention   time.Duration
+	MaxOutboxPending  int64
+	EventBus          *eventbus.Bus
+	IdempotencyStore  ports.IdempotencyStore
+	RunControlStore   ports.RunControlStore
+	SnapshotStore     ports.SnapshotStore
+	PageTokenKey      []byte
+	Clock             func() time.Time
 }
 
 type Server struct {
@@ -76,11 +86,62 @@ func New(cfg Config, logger *slog.Logger) *Server {
 		timeout = defaultShutdownTimeout
 	}
 
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(
+		grpc.Creds(NewSoloPeerCredentials()),
+		grpc.ChainUnaryInterceptor(SoloIdentityUnaryInterceptor()),
+		grpc.ChainStreamInterceptor(SoloIdentityStreamInterceptor()),
+	)
 	healthSrv := health.NewServer()
 
-	architev1.RegisterArchiteuthisServiceServer(srv, &architeuthisServer{
-		version: version,
+	idemStore := cfg.IdempotencyStore
+	if idemStore == nil && cfg.ControlPlaneStore != nil {
+		if s, ok := cfg.ControlPlaneStore.(ports.IdempotencyStore); ok {
+			idemStore = s
+		}
+	}
+	runStore := cfg.RunControlStore
+	if runStore == nil && cfg.ControlPlaneStore != nil {
+		if s, ok := cfg.ControlPlaneStore.(ports.RunControlStore); ok {
+			runStore = s
+		}
+	}
+	snapshotStore := cfg.SnapshotStore
+	if snapshotStore == nil && cfg.ControlPlaneStore != nil {
+		if s, ok := cfg.ControlPlaneStore.(ports.SnapshotStore); ok {
+			snapshotStore = s
+		}
+	}
+
+	replayRetention := cfg.ReplayRetention
+	if replayRetention <= 0 {
+		replayRetention = ports.MinReplayRetention
+	}
+	maxPending := cfg.MaxOutboxPending
+	if maxPending <= 0 {
+		maxPending = defaultMaxOutboxPending
+	}
+	nowFn := cfg.Clock
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	var pageTokenKey []byte
+	if codec, err := newSnapshotPageTokenCodec(cfg.PageTokenKey); err != nil {
+		logger.Error("invalid snapshot page_token_key configuration", "err", err)
+	} else {
+		pageTokenKey = codec.key
+	}
+
+	architev1.RegisterArchiteuthisServiceServer(srv, &m3ServiceServer{
+		architeuthisServer: architeuthisServer{version: version},
+		idempExec:          NewIdempotencyExecutor(idemStore, nowFn),
+		runStore:           runStore,
+		snapshotStore:      snapshotStore,
+		eventBus:           cfg.EventBus,
+		replayRetention:    replayRetention,
+		maxOutboxPending:   maxPending,
+		pageTokenKey:       pageTokenKey,
+		now:                nowFn,
 	})
 	healthSrv.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	grpc_health_v1.RegisterHealthServer(srv, &readinessHealthServer{

@@ -137,6 +137,12 @@ func RunWithOptions(ctx context.Context, cfg config.Config, logger *slog.Logger,
 		ShutdownTimeout:   cfg.ShutdownTimeout,
 		ReadyCheck:        db.PingContext,
 		ControlPlaneStore: store,
+		ReplayRetention:   cfg.Outbox.ReplayRetention,
+		MaxOutboxPending:  cfg.Outbox.MaxPending,
+		EventBus:          bus,
+		IdempotencyStore:  store,
+		RunControlStore:   store,
+		SnapshotStore:     store,
 	}, logger)
 
 	if err := srv.Serve(ctx, lis.NetListener()); err != nil {

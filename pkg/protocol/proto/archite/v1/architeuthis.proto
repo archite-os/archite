@@ -2,10 +2,20 @@ syntax = "proto3";
 
 package archite.v1;
 
+import "google/rpc/status.proto";
+
 option go_package = "github.com/archite-os/archite/pkg/protocol/gen/archite/v1;architev1";
 
 service ArchiteuthisService {
   rpc GetServerCapabilities(GetServerCapabilitiesRequest) returns (GetServerCapabilitiesResponse);
+  rpc StartRun(StartRunRequest) returns (StartRunResponse);
+  rpc GetRunStatus(GetRunStatusRequest) returns (GetRunStatusResponse);
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+  rpc SyncRunSnapshot(SyncRunSnapshotRequest) returns (SyncRunSnapshotResponse);
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc SessionStream(stream ClientEvent) returns (stream ServerEvent);
 }
 
 message GetServerCapabilitiesRequest {}
@@ -23,4 +33,181 @@ message ClientCapabilities {
   bool update_mirror_available = 6;
   uint64 min_required_release_seq = 7;
   uint64 latest_release_seq = 8;
+}
+
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  RUN_STATE_QUEUED = 1;
+  RUN_STATE_PLANNING = 2;
+  RUN_STATE_AWAITING_HUMAN = 3;
+  RUN_STATE_RUNNING = 4;
+  RUN_STATE_VERIFYING = 5;
+  RUN_STATE_INTEGRATING = 6;
+  RUN_STATE_FROZEN_EMERGENCY = 7;
+  RUN_STATE_FROZEN_NEEDS_RETRY = 8;
+  RUN_STATE_COMPLETED = 9;
+  RUN_STATE_FAILED_TERMINAL = 10;
+  RUN_STATE_CANCELLED = 11;
+}
+
+enum ExecutionTier {
+  EXECUTION_TIER_UNSPECIFIED = 0;
+  EXECUTION_TIER_STANDARD = 1;
+}
+
+enum NodeState {
+  NODE_STATE_UNSPECIFIED = 0;
+  NODE_STATE_PENDING = 1;
+  NODE_STATE_RUNNING = 2;
+  NODE_STATE_COMPLETED = 3;
+  NODE_STATE_FAILED = 4;
+  NODE_STATE_CANCELLED = 5;
+  NODE_STATE_SKIPPED = 6;
+}
+
+message StartRunRequest {
+  string idempotency_key = 1;
+  string scope_id = 2;
+  string objective = 3;
+  ExecutionTier requested_tier = 4;
+}
+
+message StartRunResponse {
+  string run_id = 1;
+  RunState state = 2;
+  ExecutionTier effective_tier = 3;
+  int64 created_at_run_seq = 4;
+}
+
+message RunSummary {
+  string run_id = 1;
+  string scope_id = 2;
+  string objective = 3;
+  RunState state = 4;
+  ExecutionTier effective_tier = 5;
+  int64 latest_run_seq = 6;
+  int64 created_at_unix_us = 7;
+  int64 updated_at_unix_us = 8;
+}
+
+message GetRunStatusRequest {
+  string run_id = 1;
+}
+
+message GetRunStatusResponse {
+  RunSummary summary = 1;
+  repeated NodeSnapshot nodes = 2;
+}
+
+message ListRunsRequest {
+  optional ExecutionTier tier_filter = 1;
+  string scope_id = 2;
+  repeated RunState states = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListRunsResponse {
+  repeated RunSummary runs = 1;
+  string next_page_token = 2;
+}
+
+message CancelRunRequest {
+  string idempotency_key = 1;
+  string run_id = 2;
+  string reason = 3;
+}
+
+message CancelRunResponse {
+  string run_id = 1;
+  RunState state = 2;
+  int64 settled_at_run_seq = 3;
+}
+
+message NodeSnapshot {
+  string node_id = 1;
+  NodeState state = 2;
+  int64 last_applied_run_seq = 3;
+  int32 infra_retries = 4;
+  int64 created_at_unix_us = 5;
+  int64 updated_at_unix_us = 6;
+}
+
+message SyncRunSnapshotRequest {
+  string run_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message SyncRunSnapshotResponse {
+  int64 base_run_seq = 1;
+  RunSummary summary = 2;
+  repeated NodeSnapshot nodes = 3;
+  string next_page_token = 4;
+}
+
+message SubscribeRunRequest {
+  string run_id = 1;
+  int64 after_run_seq = 2;
+  bool interactive_approval_subscriber = 3;
+}
+
+message UnsubscribeRunRequest {
+  string run_id = 1;
+}
+
+message ClientEvent {
+  reserved 8;
+  reserved "fetch_approval_diff";
+
+  string request_id = 1 [deprecated = true];
+  oneof event {
+    StartRunRequest submit_prompt = 2;
+    SubscribeRunRequest subscribe_run = 3;
+    UnsubscribeRunRequest unsubscribe_run = 4;
+  }
+}
+
+message RunStateChangedEvent {
+  RunState state = 1;
+  RunState previous_state = 2;
+  string reason = 3;
+}
+
+message NodeStateChangedEvent {
+  string node_id = 1;
+  NodeState state = 2;
+  int32 infra_retries = 3;
+}
+
+message NodeUpsertedEvent {
+  NodeSnapshot node = 1;
+}
+
+message NodeDeletedEvent {
+  string node_id = 1;
+}
+
+message ReplayCaughtUpEvent {
+  int64 through_run_seq = 1;
+}
+
+message SubscriptionErrorEvent {
+  string run_id = 1;
+  google.rpc.Status status = 2;
+}
+
+message ServerEvent {
+  string run_id = 1;
+  string event_id = 2;
+  int64 run_seq = 3;
+  int64 occurred_at_unix_us = 4;
+  oneof event {
+    RunStateChangedEvent run_state = 5;
+    NodeStateChangedEvent node_state = 6;
+    NodeUpsertedEvent node_upserted = 7;
+    NodeDeletedEvent node_deleted = 8;
+    ReplayCaughtUpEvent replay_caught_up = 9;
+    SubscriptionErrorEvent subscription_error = 10;
+  }
 }
